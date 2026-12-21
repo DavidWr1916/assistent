@@ -23,14 +23,18 @@
   #platz { flex: 1; min-height: 0; overflow: hidden; }
   #antwort { font-size: 30px; line-height: 42px; overflow: hidden; white-space: pre-line; overflow-wrap: break-word; }
   #weiter { flex: none; margin-top: 10px; }
-  #eingabe { flex: none; margin-top: 10px; }
-  #text { display: block; width: 100%; height: 84px; margin-bottom: 10px; padding: 10px; border: 0; border-radius: 14px; font: 26px/1.2 sans-serif; resize: none; }
-  #senden { width: 100%; }
+  #neu { flex: none; margin-top: 10px; }
+  #sprechen { flex: none; margin-top: 10px; min-height: 120px; font-size: 30px; touch-action: none; -webkit-user-select: none; user-select: none; }
+  #sprechen.hoert { background: #2fbf5b; animation: puls 1s ease-in-out infinite alternate; }
+  @keyframes puls { from { opacity: 1; } to { opacity: .65; } }
+  #pruefen { flex: none; display: flex; margin-top: 10px; }
+  #pruefen button { flex: 1; min-height: 120px; padding: 0 6px; }
+  #senden { margin-right: 10px; }
 
   #einstellungen { padding: 16px; background: #f2f2f2; color: #111; min-height: 100%; }
   #einstellungen label { display: block; margin-top: 14px; font-weight: bold; }
-  #einstellungen input, #einstellungen textarea { display: block; width: 100%; margin-top: 4px; padding: 8px; font: 18px sans-serif; }
-  #einstellungen input { height: 52px; }
+  #einstellungen input, #einstellungen select, #einstellungen textarea { display: block; width: 100%; margin-top: 4px; padding: 8px; font: 18px sans-serif; }
+  #einstellungen input, #einstellungen select { height: 52px; }
   #einstellungen button { width: 100%; margin-top: 14px; font-size: 22px; }
   #e-meldung { font-weight: bold; min-height: 1.4em; margin: 12px 0 0; white-space: pre-line; }
   #protokoll { white-space: pre-wrap; overflow-wrap: break-word; font: 14px/1.4 monospace; background: #fff; padding: 8px; }
@@ -41,12 +45,14 @@
 <div id="chat">
   <div id="kopf"><button id="zu-einstellungen">Einstellungen</button></div>
   <p id="frage"></p>
-  <div id="platz"><div id="antwort" aria-live="polite">Hallo! Was möchtest du wissen?</div></div>
+  <div id="platz"><div id="antwort" aria-live="polite"></div></div>
   <button id="weiter" class="zweit" hidden>Weiter</button>
-  <form id="eingabe">
-    <textarea id="text" aria-label="Deine Frage" placeholder="Deine Frage" enterkeyhint="send"></textarea>
-    <button id="senden" type="submit">Senden</button>
-  </form>
+  <button id="neu" class="zweit" hidden>Neue Frage</button>
+  <button id="sprechen">Halten und sprechen</button>
+  <div id="pruefen" hidden>
+    <button id="senden">Senden</button>
+    <button id="nochmal" class="zweit">Nochmal</button>
+  </div>
 </div>
 
 <div id="einstellungen" hidden>
@@ -57,6 +63,7 @@
   <label>Groq-Ersatzmodell<input id="groqErsatz" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
   <label>Gemini-Schlüssel (freiwillig)<input id="geminiKey" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
   <label>Gemini-Modell<input id="geminiModell" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+  <label>Antworten vorlesen<select id="vorlesen"><option value="an">an</option><option value="aus">aus</option></select></label>
   <label>Anweisung an die KI<textarea id="anweisung" rows="12"></textarea></label>
   <button id="speichern">Speichern</button>
   <button id="testen" class="zweit">Speichern und Verbindung testen</button>
@@ -80,6 +87,7 @@
     groqErsatz: 'openai/gpt-oss-20b',
     geminiKey: '',
     geminiModell: 'gemini-3.5-flash-lite',
+    vorlesen: 'an',
     anweisung: 'Du bist ein freundlicher Helfer für einen älteren Herrn, der dich per Sprache fragt, meist zu Computer, Handy und Technik. Antworte immer auf Deutsch und duze ihn. Antworte in höchstens drei kurzen Sätzen, mit einfachen Worten, ohne Fachbegriffe, ohne Aufzählungen und ohne Formatierung. Wenn die Frage unklar ist, stelle genau eine kurze Rückfrage, statt zu raten. Bei Anleitungen nenne nur den nächsten Schritt und frage, ob du weitermachen sollst. Wenn es um Passwörter, Geld, Bankdaten oder unerwartete Anrufe und Nachrichten von angeblichen Firmen geht, rate zur Vorsicht und empfiehl ihm, vorher seinen Sohn zu fragen.'
   };
   const FELDER = Object.keys(STANDARD);
@@ -235,33 +243,191 @@
   };
   const MERKEN = 8;                    // so viele Fragen und Antworten zusammen werden mitgeschickt
   const VERGESSEN = 10 * 60 * 1000;    // danach beginnt ein neues Gespräch
-  let verlauf = [], zuletzt = 0, beschaeftigt = false;
+  let verlauf = [], zuletzt = 0;
 
-  async function sende() {
-    const frage = el('text').value.trim();
-    if (!frage || beschaeftigt) { return; }
+  // Zustände: ruhe, start (Mikrofon wird bereit), hoeren, moment (Auswertung), pruefen, denken, antwort
+  let zustand = '';
+  const TASTE = { start: 'Einen Moment …', hoeren: 'Jetzt sprechen', moment: 'Einen Moment …', denken: 'Einen Moment …' };
+
+  function wechsle(neu, oben, text) {
+    zustand = neu;
+    el('frage').textContent = oben;
+    el('neu').hidden = neu !== 'antwort';
+    el('pruefen').hidden = neu !== 'pruefen';
+    el('sprechen').hidden = neu === 'pruefen';
+    el('sprechen').textContent = TASTE[neu] || 'Halten und sprechen';
+    el('sprechen').classList.toggle('hoert', neu === 'hoeren');
+    // Während des Haltens nicht sperren, sonst käme das Loslassen nicht mehr an.
+    el('sprechen').disabled = neu === 'denken' || neu === 'moment';
+    el('zu-einstellungen').hidden = neu !== 'ruhe' && neu !== 'antwort';
+    zeigeAntwort(text);
+  }
+
+  function ruhe(text) { wechsle('ruhe', '', text || 'Hallo! Was möchtest du wissen?'); }
+
+  async function sende(frage) {
     if (Date.now() - zuletzt > VERGESSEN) { verlauf = []; }
-    beschaeftigt = true;
-    el('senden').disabled = true;
-    el('text').value = '';
-    el('text').blur(); // schließt die Bildschirmtastatur, damit Platz für die Antwort ist
-    el('frage').textContent = frage;
-    zeigeAntwort('Ich überlege …');
-
+    wechsle('denken', frage, 'Ich überlege …');
     const neu = verlauf.concat({ rolle: 'user', text: frage });
+    let antwort;
     try {
-      const antwort = await frageKI(neu);
+      antwort = await frageKI(neu);
       verlauf = neu.concat({ rolle: 'assistant', text: antwort }).slice(-MERKEN);
-      zeigeAntwort(antwort);
     } catch (e) {
       if (!MELDUNG[e.message]) { protokolliere('Unerwartet: ' + e.message); }
-      zeigeAntwort(MELDUNG[e.message] || MELDUNG['nicht-erreichbar']);
-      el('text').value = el('text').value || frage; // nichts muss neu getippt werden
+      antwort = MELDUNG[e.message] || MELDUNG['nicht-erreichbar'];
     }
     zuletzt = Date.now();
-    beschaeftigt = false;
-    el('senden').disabled = false;
+    wechsle('antwort', frage, antwort);
+    liesVor(antwort);
   }
+
+  el('neu').onclick = function () {
+    schweige();
+    verlauf = [];
+    ruhe();
+  };
+
+  // ---------- Spracheingabe ----------
+  const Erkennung = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const NICHT_VERSTANDEN = 'Ich habe dich nicht verstanden, versuch es bitte nochmal.';
+  let aufnahme = null;
+
+  function starteAufnahme() {
+    if (aufnahme || (zustand !== 'ruhe' && zustand !== 'antwort')) { return; }
+    schweige();
+    if (!Erkennung) {
+      protokolliere('Spracherkennung fehlt in diesem Browser');
+      ruhe('Ich kann hier leider nicht zuhören.');
+      return;
+    }
+    const r = new Erkennung();
+    const a = aufnahme = { r: r, bereit: false, losgelassen: false, text: '', fehler: '', uhr: 0, abschluss: abschluss };
+    r.lang = 'de-DE';
+    r.interimResults = true;
+    r.continuous = false;
+
+    // Das alte Handy braucht einige Sekunden, bis es wirklich zuhört. Erst dann „Jetzt sprechen“ zeigen.
+    function bereit() {
+      if (a !== aufnahme || a.bereit || a.losgelassen) { return; }
+      a.bereit = true;
+      if (navigator.vibrate) { navigator.vibrate(80); }
+      wechsle('hoeren', '', 'Ich höre dir zu.');
+    }
+    r.onaudiostart = bereit;
+    r.onspeechstart = bereit;
+    r.onresult = function (e) {
+      if (a !== aufnahme) { return; }
+      bereit();
+      let t = '';
+      for (let i = 0; i < e.results.length; i++) { t += e.results[i][0].transcript; }
+      a.text = t.trim();
+      if (a.text) { zeigeAntwort(a.text); }
+    };
+    r.onerror = function (e) { a.fehler = a.fehler || e.error; };
+    r.onend = abschluss;
+
+    function abschluss() {
+      if (a !== aufnahme) { return; }
+      clearTimeout(a.uhr);
+      aufnahme = null;
+      if (a.text) { pruefe(a.text); return; }
+      if (a.fehler && a.fehler !== 'aborted' && a.fehler !== 'no-speech') { protokolliere('Spracherkennung: ' + a.fehler); }
+      if (a.fehler === 'not-allowed' || a.fehler === 'service-not-allowed') {
+        ruhe('Ich darf das Mikrofon noch nicht benutzen.');
+      } else if (a.fehler === 'network') {
+        ruhe(MELDUNG['nicht-erreichbar']);
+      } else if (a.losgelassen && !a.bereit) {
+        ruhe('Halte die Taste gedrückt, bis „Jetzt sprechen“ erscheint.');
+      } else {
+        ruhe(NICHT_VERSTANDEN);
+      }
+    }
+
+    wechsle('start', '', 'Gleich höre ich dir zu …');
+    try { r.start(); } catch (e) { a.fehler = e.name; abschluss(); }
+  }
+
+  function beendeAufnahme() {
+    const a = aufnahme;
+    if (!a || a.losgelassen) { return; }
+    a.losgelassen = true;
+    wechsle('moment', '', a.text || 'Einen Moment …');
+    if (a.bereit) {
+      // Kurz nachlaufen lassen, damit das letzte Wort nicht abgeschnitten wird.
+      setTimeout(function () { try { a.r.stop(); } catch (e) {} }, 300);
+    } else {
+      try { a.r.abort(); } catch (e) {}
+    }
+    // Falls sich die Spracherkennung nicht mehr meldet, trotzdem weitermachen.
+    a.uhr = setTimeout(function () {
+      if (a.bereit) { a.fehler = a.fehler || 'keine Rückmeldung'; }
+      try { a.r.abort(); } catch (e) {}
+      a.abschluss();
+    }, a.bereit ? 10000 : 3000);
+  }
+
+  const taste = el('sprechen');
+  taste.addEventListener('pointerdown', function (e) {
+    if (e.button !== 0) { return; }
+    e.preventDefault();
+    try { taste.setPointerCapture(e.pointerId); } catch (x) {}
+    starteAufnahme();
+  });
+  taste.addEventListener('pointerup', beendeAufnahme);
+  taste.addEventListener('pointercancel', beendeAufnahme);
+  taste.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+  // ---------- Prüfen ----------
+  const WARTEN = 15; // Sekunden bis zum automatischen Senden
+  let geprueft = '', rest = 0, zaehler = 0;
+
+  function pruefe(text) {
+    geprueft = text.charAt(0).toUpperCase() + text.slice(1);
+    wechsle('pruefen', 'Habe ich dich richtig verstanden?', geprueft);
+    setzeRest(WARTEN);
+    clearInterval(zaehler);
+    zaehler = setInterval(function () {
+      setzeRest(rest - 1);
+      if (rest <= 0) { sendeGeprueft(); }
+    }, 1000);
+  }
+  function setzeRest(n) {
+    rest = n;
+    el('senden').textContent = 'Senden (' + n + ')';
+  }
+  function sendeGeprueft() {
+    clearInterval(zaehler);
+    if (zustand === 'pruefen') { sende(geprueft); }
+  }
+  el('senden').onclick = sendeGeprueft;
+  el('nochmal').onclick = function () {
+    clearInterval(zaehler);
+    ruhe('Halte die Taste und sprich nochmal.');
+  };
+  // Wer gerade tippt, zum Beispiel auf „Weiter“, bekommt wieder die volle Zeit.
+  document.addEventListener('pointerdown', function () {
+    if (zustand === 'pruefen') { setzeRest(WARTEN); }
+  });
+
+  // ---------- Vorlesen ----------
+  const sprecher = window.speechSynthesis;
+  let satz = null; // global halten, sonst kann Chrome das Objekt vorzeitig wegräumen
+  if (sprecher) { sprecher.getVoices(); } // stößt das Laden der Stimmen an
+
+  function liesVor(text) {
+    if (!sprecher || einst.vorlesen !== 'an') { return; }
+    schweige();
+    const s = satz = new SpeechSynthesisUtterance(text);
+    s.lang = 'de-DE';
+    const stimme = sprecher.getVoices().find(function (v) { return /^de([-_]|$)/i.test(v.lang); });
+    if (stimme) { s.voice = stimme; }
+    s.onerror = function (e) {
+      if (e.error !== 'interrupted' && e.error !== 'canceled') { protokolliere('Vorlesen: ' + e.error); }
+    };
+    sprecher.speak(s);
+  }
+  function schweige() { if (sprecher) { sprecher.cancel(); } }
 
   // Scrollen ruckelt auf dem Handy. Lange Antworten werden deshalb seitenweise gezeigt.
   const ZEILE = 42; // passt zur line-height von #antwort
@@ -280,7 +446,8 @@
       // Nur ganze Zeilen zeigen, damit unten nichts abgeschnitten ist.
       a.style.height = Math.max(1, Math.floor(el('platz').clientHeight / ZEILE)) * ZEILE + 'px';
     }
-    a.scrollTop = 0;
+    // Beim Sprechen das Ende zeigen, damit die neuesten Wörter sichtbar sind.
+    a.scrollTop = zustand === 'hoeren' || zustand === 'moment' ? a.scrollHeight : 0;
     beschrifteWeiter();
   }
   function amEnde() {
@@ -295,17 +462,12 @@
   };
   window.addEventListener('resize', richteSeitenEin);
 
-  el('eingabe').onsubmit = function (e) { e.preventDefault(); sende(); };
-  el('text').onkeydown = function (e) {
-    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); sende(); }
-  };
-
   // ---------- Einstellungsbildschirm ----------
   function zeigeEinstellungen(an) {
     el('einstellungen').hidden = !an;
     el('chat').hidden = an;
     window.scrollTo(0, 0);
-    if (an) { fuelleFelder(); zeigeProtokoll(); el('e-meldung').textContent = ''; }
+    if (an) { schweige(); fuelleFelder(); zeigeProtokoll(); el('e-meldung').textContent = ''; }
     else { richteSeitenEin(); }
   }
   el('zu-einstellungen').onclick = function () { zeigeEinstellungen(true); };
@@ -336,6 +498,8 @@
     zeigeProtokoll();
     el('testen').disabled = false;
   };
+
+  ruhe();
 })();
 </script>
 </body>

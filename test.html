@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Handy-Test</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 12px; font: 18px/1.4 sans-serif; background: #f2f2f2; color: #111; }
+  h1 { font-size: 24px; margin: 0 0 8px; }
+  h2 { font-size: 20px; margin: 0 0 6px; }
+  p { margin: 6px 0; }
+  .karte { background: #fff; border-radius: 10px; padding: 12px; margin-bottom: 14px; }
+  .zeile { display: flex; justify-content: space-between; align-items: center; padding: 5px 0; border-bottom: 1px solid #ddd; }
+  .zeile:last-child { border-bottom: 0; }
+  .marke { flex: none; min-width: 96px; text-align: center; border-radius: 6px; padding: 3px 8px; font-weight: bold; color: #fff; background: #666; }
+  .gut { background: #14722c; }
+  .schlecht { background: #b51717; }
+  .warnung { background: #8a5300; }
+  .detail { background: #f2f2f2; border-radius: 6px; padding: 8px; margin-top: 8px; overflow-wrap: break-word; word-wrap: break-word; }
+  .detail:empty { display: none; }
+  button { display: block; width: 100%; min-height: 64px; margin-top: 8px; border: 0; border-radius: 10px; background: #1a4f9c; color: #fff; font: bold 20px sans-serif; }
+  button:disabled { background: #888; }
+  #sprechen { min-height: 96px; touch-action: none; -webkit-user-select: none; user-select: none; }
+  #sprechen.aktiv { background: #b51717; }
+  .paar { display: flex; }
+  .paar button + button { margin-left: 8px; }
+  .versteckt { display: none; }
+  label { display: block; margin-top: 8px; }
+  input { width: 100%; height: 48px; font-size: 16px; padding: 0 8px; }
+</style>
+</head>
+<body>
+
+<div class="karte">
+  <h1>Handy-Test</h1>
+  <div class="zeile"><span>1. Chrome-Version</span><span class="marke" id="m-chrome">offen</span></div>
+  <div class="zeile"><span>2. Spracherkennung</span><span class="marke" id="m-hoeren">offen</span></div>
+  <div class="zeile"><span>3. Sprachausgabe</span><span class="marke" id="m-reden">offen</span></div>
+  <div class="zeile"><span>4. Verbindung Gemini</span><span class="marke" id="m-gemini">offen</span></div>
+  <div class="zeile"><span>5. Verbindung Groq</span><span class="marke" id="m-groq">offen</span></div>
+  <div class="zeile"><span>6. Bildschirm bleibt an</span><span class="marke" id="m-wach">offen</span></div>
+</div>
+
+<div class="karte">
+  <h2>1. Chrome-Version</h2>
+  <div class="detail" id="d-chrome"></div>
+</div>
+
+<div class="karte">
+  <h2>2. Spracherkennung</h2>
+  <p>Zuerst das Mikrofon erlauben. Dann die blaue Taste gedrückt halten, „Wie wird morgen das Wetter“ sagen und loslassen.</p>
+  <button id="mikro">Mikrofon erlauben</button>
+  <button id="sprechen" disabled>Halten und sprechen</button>
+  <div class="detail" id="d-hoeren"></div>
+  <div class="versteckt" id="f-hoeren">
+    <p>Stimmt der Text ungefähr?</p>
+    <div class="paar"><button id="hoeren-ja">Ja</button><button id="hoeren-nein">Nein</button></div>
+  </div>
+</div>
+
+<div class="karte">
+  <h2>3. Sprachausgabe</h2>
+  <p>Bitte vorher die Medien-Lautstärke aufdrehen.</p>
+  <button id="reden">Vorlesen</button>
+  <div class="detail" id="d-reden"></div>
+  <div class="versteckt" id="f-reden">
+    <p>Hast du einen deutschen Satz gehört?</p>
+    <div class="paar"><button id="reden-ja">Ja</button><button id="reden-nein">Nein</button></div>
+  </div>
+</div>
+
+<div class="karte">
+  <h2>4. und 5. Verbindungen</h2>
+  <p>Der Test geht auch ohne Schlüssel. Lass die Felder dann einfach leer. Schlüssel werden hier nicht gespeichert.</p>
+  <label>Gemini-Schlüssel (freiwillig)<input id="k-gemini" type="password" autocomplete="off"></label>
+  <label>Gemini-Modell<input id="n-gemini" value="gemini-3.5-flash-lite" autocapitalize="off" autocomplete="off"></label>
+  <label>Groq-Schlüssel (freiwillig)<input id="k-groq" type="password" autocomplete="off"></label>
+  <label>Groq-Modell<input id="n-groq" value="openai/gpt-oss-120b" autocapitalize="off" autocomplete="off"></label>
+  <button id="netz">Verbindungen testen</button>
+  <div class="detail" id="d-gemini"></div>
+  <div class="detail" id="d-groq"></div>
+</div>
+
+<div class="karte">
+  <h2>6. Bildschirm bleibt an</h2>
+  <p>Stell in den Android-Einstellungen unter „Display“ den Ruhezustand auf 30 Sekunden. Starte dann den Test und fass das Handy 2 Minuten lang nicht an.</p>
+  <button id="wach">Test starten</button>
+  <div class="detail" id="d-wach"></div>
+</div>
+
+<script>
+// Bewusst einfaches JavaScript, damit die Seite auch in älteren Browsern noch ein Ergebnis zeigt.
+(function () {
+  'use strict';
+
+  function el(id) { return document.getElementById(id); }
+  function text(id, t) { el(id).textContent = t; }
+  function zeige(id, an) { el(id).classList.toggle('versteckt', !an); }
+
+  var WORTE = { gut: 'OK', schlecht: 'Fehler', warnung: 'Achtung', laeuft: 'läuft …' };
+  function ergebnis(name, art, detail) {
+    el('m-' + name).className = 'marke ' + art;
+    text('m-' + name, WORTE[art]);
+    if (detail !== undefined) { text('d-' + name, detail); }
+  }
+
+  // ---------- 1. Chrome-Version ----------
+  (function () {
+    var treffer = /Chrome\/(\d+)/.exec(navigator.userAgent);
+    var version = treffer ? parseInt(treffer[1], 10) : 0;
+    var info = version ? 'Chrome ' + version + '.' : 'Das ist kein Chrome.';
+    if (!window.isSecureContext) {
+      ergebnis('chrome', 'schlecht', info + ' Die Seite läuft nicht über https, deshalb geht das Mikrofon nicht.');
+    } else if (version >= 119) {
+      ergebnis('chrome', 'gut', info);
+    } else if (version) {
+      ergebnis('chrome', 'warnung', info + ' Bitte Chrome im Play Store aktualisieren, möglich ist Version 119.');
+    } else {
+      ergebnis('chrome', 'schlecht', info + ' Bitte die Seite in Chrome öffnen.');
+    }
+    // Neuere Chrome-Versionen melden in der Browser-Kennung immer „Android 10“, daher extra nachfragen.
+    if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+      navigator.userAgentData.getHighEntropyValues(['platformVersion', 'model']).then(function (w) {
+        el('d-chrome').textContent += ' Gerät: ' + (w.model || 'unbekannt') + ', ' + w.platform + ' ' + w.platformVersion + '.';
+      }).catch(function () {});
+    }
+  })();
+
+  // ---------- 2. Spracherkennung ----------
+  var Erkennung = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var HOER_FEHLER = {
+    'not-allowed': 'Das Mikrofon ist nicht erlaubt.',
+    'service-not-allowed': 'Die Spracherkennung ist auf dem Handy nicht erlaubt oder die Google-App fehlt.',
+    'no-speech': 'Es wurde keine Sprache gehört.',
+    'audio-capture': 'Das Mikrofon liefert keinen Ton.',
+    'network': 'Die Spracherkennung hat keine Internetverbindung.',
+    'language-not-supported': 'Deutsch wird nicht unterstützt.'
+  };
+  var rec = null, gedrueckt = false, wache = null;
+
+  if (!Erkennung) {
+    el('mikro').disabled = true;
+    ergebnis('hoeren', 'schlecht', 'Dieser Browser hat keine Spracherkennung.');
+  }
+
+  el('mikro').onclick = function () {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      ergebnis('hoeren', 'schlecht', 'Kein Zugriff auf das Mikrofon möglich. Läuft die Seite über https?');
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (strom) {
+      // Sofort wieder freigeben, sonst bekommt die Spracherkennung keinen Ton.
+      strom.getTracks().forEach(function (t) { t.stop(); });
+      el('sprechen').disabled = false;
+      text('d-hoeren', 'Mikrofon ist erlaubt. Jetzt die Taste halten und sprechen.');
+    }).catch(function (e) {
+      ergebnis('hoeren', 'schlecht', 'Mikrofon geht nicht (' + e.name + ').');
+    });
+  };
+
+  function hoerStart(ev) {
+    ev.preventDefault();
+    if (rec || el('sprechen').disabled) { return; }
+    gedrueckt = true;
+    el('sprechen').classList.add('aktiv');
+    text('sprechen', 'Ich höre zu …');
+    zeige('f-hoeren', false);
+    ergebnis('hoeren', 'laeuft', '');
+
+    var r = rec = new Erkennung();
+    var gehoert = '', fehler = '', zuFrueh = false, fertig = false;
+    r.lang = 'de-DE';
+    r.interimResults = true;
+    r.continuous = false;
+
+    r.onresult = function (e) {
+      var t = '';
+      for (var i = 0; i < e.results.length; i++) { t += e.results[i][0].transcript; }
+      gehoert = t;
+      text('d-hoeren', '„' + t + '“');
+    };
+    r.onerror = function (e) { fehler = e.error; };
+    r.onend = function () {
+      if (fertig) { return; }
+      fertig = true;
+      clearTimeout(wache);
+      zuFrueh = gedrueckt;
+      rec = null;
+      hoerTasteZurueck();
+      if (gehoert) {
+        text('d-hoeren', 'Erkannt: „' + gehoert + '“' +
+          (zuFrueh ? ' Hinweis: Das Zuhören endete schon vor dem Loslassen.' : ''));
+        zeige('f-hoeren', true);
+      } else {
+        ergebnis('hoeren', 'schlecht', (HOER_FEHLER[fehler] || 'Es wurde nichts erkannt.') +
+          (fehler ? ' (' + fehler + ')' : '') + ' Bitte nochmal versuchen.');
+      }
+    };
+    r.abbruch = function () { fehler = fehler || 'keine Antwort'; r.onend(); };
+    try { r.start(); } catch (e) { fehler = e.name; r.onend(); }
+  }
+
+  function hoerTasteZurueck() {
+    gedrueckt = false;
+    el('sprechen').classList.remove('aktiv');
+    text('sprechen', 'Halten und sprechen');
+  }
+
+  function hoerStopp() {
+    if (!gedrueckt) { return; }
+    hoerTasteZurueck();
+    var r = rec;
+    if (!r) { return; }
+    text('sprechen', 'Moment …');
+    try { r.stop(); } catch (e) {}
+    // Falls das Handy gar nicht mehr antwortet, nach 10 Sekunden aufgeben.
+    wache = setTimeout(function () { try { r.abort(); } catch (e) {} r.abbruch(); }, 10000);
+  }
+
+  var taste = el('sprechen');
+  taste.addEventListener('pointerdown', function (ev) {
+    try { taste.setPointerCapture(ev.pointerId); } catch (e) {}
+    hoerStart(ev);
+  });
+  taste.addEventListener('pointerup', hoerStopp);
+  taste.addEventListener('pointercancel', hoerStopp);
+  taste.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+  el('hoeren-ja').onclick = function () { ergebnis('hoeren', 'gut'); zeige('f-hoeren', false); };
+  el('hoeren-nein').onclick = function () { ergebnis('hoeren', 'schlecht'); zeige('f-hoeren', false); };
+
+  // ---------- 3. Sprachausgabe ----------
+  function deutscheStimme() {
+    var alle = window.speechSynthesis.getVoices();
+    for (var i = 0; i < alle.length; i++) {
+      if (/^de([-_]|$)/i.test(alle[i].lang)) { return alle[i]; }
+    }
+    return null;
+  }
+  // Die Stimmenliste wird erst nach der ersten Abfrage geladen.
+  if (window.speechSynthesis) { window.speechSynthesis.getVoices(); }
+
+  var satz = null; // global halten, sonst kann Chrome das Objekt vorzeitig wegräumen
+  el('reden').onclick = function () {
+    if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+      ergebnis('reden', 'schlecht', 'Dieser Browser hat keine Sprachausgabe.');
+      return;
+    }
+    var stimme = deutscheStimme(), begonnen = false;
+    var name = stimme ? 'Stimme: ' + stimme.name + '.' : 'Keine deutsche Stimme in der Liste.';
+    window.speechSynthesis.cancel();
+    var s = satz = new SpeechSynthesisUtterance('Hallo, ich bin dein neuer Helfer. Kannst du mich gut verstehen?');
+    s.lang = 'de-DE';
+    if (stimme) { s.voice = stimme; }
+    s.onstart = function () { begonnen = true; text('d-reden', name + ' Spricht gerade …'); };
+    s.onend = function () { if (satz === s) { text('d-reden', name); } };
+    s.onerror = function (e) {
+      if (satz !== s) { return; }
+      begonnen = true;
+      zeige('f-reden', false);
+      ergebnis('reden', 'schlecht', name + ' Fehler: ' + e.error);
+    };
+    ergebnis('reden', 'laeuft', name);
+    zeige('f-reden', true);
+    window.speechSynthesis.speak(s);
+    setTimeout(function () {
+      if (!begonnen && satz === s) {
+        zeige('f-reden', false);
+        ergebnis('reden', 'schlecht', name + ' Die Ausgabe ist nicht gestartet.');
+      }
+    }, 10000);
+  };
+  el('reden-ja').onclick = function () { ergebnis('reden', 'gut'); zeige('f-reden', false); };
+  el('reden-nein').onclick = function () { ergebnis('reden', 'schlecht'); zeige('f-reden', false); };
+
+  // ---------- 4. und 5. Verbindungen ----------
+  var FRAGE = 'Antworte mit einem kurzen deutschen Satz: Funktioniert die Verbindung?';
+
+  // Ohne Schlüssel wird absichtlich ein falscher geschickt. Lehnt der Anbieter ihn lesbar ab,
+  // sind Zertifikat und Browser-Freigabe (CORS) in Ordnung, und genau das soll geprüft werden.
+  function anfrage(name, url, kopf, inhalt, schluessel, lies) {
+    ergebnis(name, 'laeuft', 'Verbinde …');
+    var titel = name === 'gemini' ? 'Gemini: ' : 'Groq: ';
+    var stopp = new AbortController();
+    var uhr = setTimeout(function () { stopp.abort(); }, 30000);
+    kopf['Content-Type'] = 'application/json';
+    return fetch(url, { method: 'POST', headers: kopf, body: JSON.stringify(inhalt), signal: stopp.signal })
+      .then(function (antwort) {
+        return antwort.text().then(function (roh) {
+          var daten = null;
+          try { daten = JSON.parse(roh); } catch (e) {}
+          var status = antwort.status;
+          if (status === 200) {
+            var t = '';
+            try { t = lies(daten) || ''; } catch (e) {}
+            ergebnis(name, t ? 'gut' : 'warnung', titel + (t ? 'Antwort: „' + t.trim() + '“' : 'Verbindung klappt, aber die Antwort war leer.'));
+          } else if (!schluessel && (status === 400 || status === 401 || status === 403) && daten && daten.error) {
+            ergebnis(name, 'gut', titel + 'Verbindung klappt (ohne Schlüssel getestet, Code ' + status + ').');
+          } else {
+            var grund = daten && daten.error && daten.error.message ? daten.error.message.slice(0, 250) : 'keine Erklärung';
+            ergebnis(name, 'warnung', titel + 'Server erreicht, aber er meldet Code ' + status + ': ' + grund);
+          }
+        });
+      })
+      .catch(function (e) {
+        ergebnis(name, 'schlecht', titel + (e.name === 'AbortError'
+          ? 'Keine Antwort nach 30 Sekunden.'
+          : 'Keine Verbindung (' + e.message + '). Stimmen WLAN, Datum und Uhrzeit?'));
+      })
+      .then(function () { clearTimeout(uhr); });
+  }
+
+  el('netz').onclick = function () {
+    var kGemini = el('k-gemini').value.trim(), kGroq = el('k-groq').value.trim();
+    el('netz').disabled = true;
+    Promise.all([
+      anfrage('gemini',
+        'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(el('n-gemini').value.trim()) + ':generateContent',
+        { 'x-goog-api-key': kGemini || 'test' },
+        { contents: [{ role: 'user', parts: [{ text: FRAGE }] }] },
+        kGemini,
+        function (d) {
+          return d.candidates[0].content.parts.filter(function (p) { return !p.thought; })
+            .map(function (p) { return p.text || ''; }).join('');
+        }),
+      anfrage('groq',
+        'https://api.groq.com/openai/v1/chat/completions',
+        { 'Authorization': 'Bearer ' + (kGroq || 'test') },
+        { model: el('n-groq').value.trim(), messages: [{ role: 'user', content: FRAGE }] },
+        kGroq,
+        function (d) { return d.choices[0].message.content; })
+    ]).then(function () { el('netz').disabled = false; });
+  };
+
+  // ---------- 6. Bildschirm bleibt an ----------
+  var DAUER = 120;
+  el('wach').onclick = function () {
+    if (!navigator.wakeLock) {
+      ergebnis('wach', 'schlecht', 'Dieser Browser kann den Bildschirm nicht wach halten.');
+      return;
+    }
+    el('wach').disabled = true;
+    ergebnis('wach', 'laeuft', 'Starte …');
+    navigator.wakeLock.request('screen').then(function (sperre) {
+      var beginn = Date.now(), vorbei = false;
+      function ende(art, t) {
+        if (vorbei) { return; }
+        vorbei = true;
+        clearInterval(takt);
+        document.removeEventListener('visibilitychange', weg);
+        el('wach').disabled = false;
+        ergebnis('wach', art, t);
+        sperre.release().catch(function () {});
+      }
+      function sekunden() { return Math.round((Date.now() - beginn) / 1000); }
+      function weg() {
+        if (document.hidden) {
+          ende('schlecht', 'Nach ' + sekunden() + ' Sekunden ging der Bildschirm aus oder die Seite wurde verlassen.');
+        }
+      }
+      var takt = setInterval(function () {
+        var s = sekunden();
+        if (s >= DAUER) { ende('gut', 'Der Bildschirm blieb 2 Minuten an.'); }
+        else { text('d-wach', 'Bitte nicht berühren. Noch ' + (DAUER - s) + ' Sekunden.'); }
+      }, 1000);
+      document.addEventListener('visibilitychange', weg);
+      sperre.addEventListener('release', function () {
+        ende('schlecht', 'Das Handy hat das Wachhalten nach ' + sekunden() + ' Sekunden beendet.');
+      });
+    }).catch(function (e) {
+      el('wach').disabled = false;
+      ergebnis('wach', 'schlecht', 'Wachhalten wurde abgelehnt (' + e.name + '). Ist der Energiesparmodus an?');
+    });
+  };
+})();
+</script>
+</body>
+</html>

@@ -114,6 +114,18 @@
   #schoner { position: fixed; left: 0; top: 0; width: 100%; height: 100%; z-index: 10; overflow: hidden; background: #000; -webkit-user-select: none; user-select: none; }
   #schonerfigur { position: absolute; left: 0; top: 0; width: min(84vw, 125vh); will-change: transform; }
   #schonerfigur canvas { display: block; width: 100%; }
+  /* Mit Wetter: 27 Punkte Gesicht, 1 Punkt Abstand, 13 Punkte Wetter, alle gleich groß */
+  #schonerfigur.mitwetter { width: min(88vw, 190vh); }
+  .mitwetter #schonerreihe { display: flex; }
+  .mitwetter #schonerbild { width: 65.85%; }
+  #schonerwetter { width: 31.7%; margin-left: 2.45%; }
+  #wettertext { height: 28px; font-size: 19px; line-height: 28px; text-align: center; white-space: nowrap; color: var(--leise); }
+  @media (orientation: portrait) {
+    #schonerfigur.mitwetter { width: 84vw; }
+    .mitwetter #schonerreihe { display: block; }
+    .mitwetter #schonerbild { width: 100%; }
+    #schonerwetter { width: 44%; margin: 20px auto 0; }
+  }
   #schonertext { height: 34px; font-size: min(22px, 4.2vw); white-space: nowrap; line-height: 34px; text-align: center; color: var(--licht); }
   #schonertext.warnung { color: var(--warnung); }
   #schoner.nacht #schonerfigur { opacity: .25; }
@@ -166,7 +178,7 @@
     </div>
   </div>
 </div>
-<div id="schoner" hidden><div id="schonerfigur"><canvas id="schonerbild" width="648" height="408"></canvas><div id="schonertext"></div></div></div>
+<div id="schoner" hidden><div id="schonerfigur"><div id="schonerreihe"><canvas id="schonerbild" width="648" height="408"></canvas><div id="schonerwetter" hidden><canvas id="wetterbild" width="312" height="360"></canvas><div id="wettertext"></div></div></div><div id="schonertext"></div></div></div>
 
 <div id="einstellungen" hidden>
   <div id="leiste">
@@ -185,7 +197,7 @@
   <div class="felder">
     <label>Name des Roboters<input id="robotername" autocomplete="off" maxlength="30" placeholder="zum Beispiel Robi"></label>
     <label>Persönlichkeit<select id="wesen"><option value="freundlich">warmherzig und hilfsbereit</option><option value="humorvoll">humorvoll</option><option value="ruhig">ruhig und geduldig</option><option value="froehlich">fröhlich und voller Energie</option><option value="trocken">trockener norddeutscher Humor</option><option value="neugierig">neugieriger kleiner Roboter</option></select></label>
-    <label class="breit">Eigene Beschreibung (freiwillig)<input id="eigenheiten" autocomplete="off" maxlength="200" placeholder="zum Beispiel: Du magst Fußball und Gartenarbeit"></label>
+    <label class="breit">Beschreibung, für {Name} setzt die App den eingetragenen Namen ein<textarea id="beschreibung" rows="4" maxlength="800"></textarea></label>
   </div>
 
   <h2>Stimme</h2>
@@ -265,7 +277,7 @@
     name: '',
     robotername: '',
     wesen: 'freundlich',
-    eigenheiten: '',
+    beschreibung: 'Du bist ein kleiner KI-Assistent auf dem Schreibtisch und möchtest bei alltäglichen Fragen oder Problemen helfen. Der Sohn von {Name} hat dich entwickelt, damit du jederzeit für {Name} da bist.',
     ort: '',
     pruefzeit: '10',
     gesichtNach: '60',
@@ -294,6 +306,8 @@
   }
 
   let einst = Object.assign({}, STANDARD, lade('assistent-einstellungen', {}));
+  // Text aus dem früheren Feld „Eigene Beschreibung“ übernehmen
+  if (einst.eigenheiten && einst.beschreibung === STANDARD.beschreibung) { einst.beschreibung += ' ' + einst.eigenheiten; }
 
   // Nur Abweichungen speichern, damit neue Startwerte aus Updates auch ankommen.
   function speichereEinstellungen() {
@@ -363,8 +377,8 @@
     neugierig: 'Du bist neugierig wie ein kleiner Roboter, der die Welt der Menschen spannend findet.'
   };
   function werBinIch() {
-    return (einst.robotername ? ' Du heißt ' + einst.robotername + ' und bist' : ' Du bist') + ' ein kleiner Roboter auf dem Schreibtisch des Nutzers. ' +
-      (WESEN[einst.wesen] || '') + (einst.eigenheiten ? ' Außerdem gilt für dich: ' + einst.eigenheiten.replace(/[.\s]+$/, '') + '.' : '') +
+    return (einst.robotername ? 'Du heißt ' + einst.robotername + '. ' : '') + einst.beschreibung.replace(/\{Name\}/gi, einst.name || 'Papa') + ' ' +
+      (WESEN[einst.wesen] || '') +
       ' Deine Art zeigt sich im Ton, die Antworten bleiben trotzdem kurz, richtig und verständlich, und bei ernsten Themen bleibst du ernst.' +
       ' Stell dich nicht als ChatGPT vor und nenne keine Firma als deinen Namen. Fragt jemand, ob du ein Mensch bist oder welche Technik in dir steckt, sag ehrlich, dass du ein KI-Programm bist.';
   }
@@ -1366,66 +1380,68 @@
     return m;
   }
 
-  function kreis(s, x, y, r) {
-    s.moveTo((x + 0.5) * PUNKT + r, (y + 0.5) * PUNKT);
-    s.arc((x + 0.5) * PUNKT, (y + 0.5) * PUNKT, r, 0, 2 * Math.PI);
+  // Jeder Leuchtpunkt wird einmal als kleines Bild vorbereitet und dann nur noch kopiert.
+  // Viele Kreise in einem gemeinsamen Pfad ergaben auf dem alten Grafikchip blasse Streifen.
+  const stempel = {};
+  function kreis(s, x, y, farbe, r) {
+    const name = farbe + r;
+    if (!stempel[name]) {
+      const c = stempel[name] = document.createElement('canvas');
+      c.width = c.height = PUNKT;
+      const k = c.getContext('2d', { willReadFrequently: true }); // rechnet ohne Grafikchip
+      k.fillStyle = farbe;
+      k.beginPath();
+      k.arc(PUNKT / 2, PUNKT / 2, r, 0, 2 * Math.PI);
+      k.fill();
+    }
+    s.drawImage(stempel[name], x * PUNKT, y * PUNKT);
   }
-  // Die dunklen Punkte ändern sich nie. Sie werden einmal gezeichnet und dann nur noch kopiert, das spart dem Handy Arbeit.
+  // farben: eine Farbe für # oder eine Liste { Zeichen: Farbe }
+  function muster(s, zeilen, links, oben, farben) {
+    const f = typeof farben === 'string' ? { '#': farben } : farben;
+    zeilen.forEach(function (z, y) {
+      for (let x = 0; x < z.length; x++) { if (f[z[x]] && oben + y >= 0) { kreis(s, links + x, oben + y, f[z[x]], 10.5); } }
+    });
+  }
+
+  // Die dunklen Punkte ändern sich nie, deshalb liegt der Hintergrund fertig bereit.
   const grund = document.createElement('canvas');
   grund.width = BREIT * PUNKT;
   grund.height = HOCH * PUNKT;
   (function () {
-    const s = grund.getContext('2d'), ecke = [4, 2, 1, 1];
+    const s = grund.getContext('2d', { willReadFrequently: true }), ecke = [4, 2, 1, 1];
     s.fillStyle = '#000';
     s.fillRect(0, 0, grund.width, grund.height);
-    s.fillStyle = '#0d1410';
-    s.beginPath();
     for (let y = 0; y < HOCH; y++) {
       const e = ecke[Math.min(y, HOCH - 1 - y)] || 0;
-      for (let x = e; x < BREIT - e; x++) { kreis(s, x, y, 7); }
+      for (let x = e; x < BREIT - e; x++) { kreis(s, x, y, '#0d1410', 7); }
     }
-    s.fill();
   })();
 
   function zeichne(flaeche, m) {
     const s = flaeche.getContext('2d');
     s.drawImage(grund, 0, 0);
-    function muster(zeilen, links, oben, zeichen) {
-      zeilen.forEach(function (z, y) {
-        for (let x = 0; x < z.length; x++) { if (z[x] === (zeichen || '#') && oben + y >= 0) { kreis(s, links + x, oben + y, 10.5); } }
-      });
-    }
     if (m.akku >= 0) { // große Batterie statt Gesicht
-      s.fillStyle = m.warnt ? BERNSTEIN : LICHT;
-      s.beginPath();
+      const farbe = m.warnt ? BERNSTEIN : LICHT;
       const rand = '#.................#', deckel = '.' + '#'.repeat(17) + '.';
-      muster([deckel, rand, rand, rand, rand, rand, rand, rand, deckel], 3, 4);
-      muster(['#', '#', '#'], 22, 7);
-      for (let i = 0; i < m.akku; i++) { muster(['###', '###', '###', '###', '###'], 5 + i * 4, 6); }
-      s.fill();
+      muster(s, [deckel, rand, rand, rand, rand, rand, rand, rand, deckel], 3, 4, farbe);
+      muster(s, ['#', '#', '#'], 22, 7, farbe);
+      for (let i = 0; i < m.akku; i++) { muster(s, ['###', '###', '###', '###', '###'], 5 + i * 4, 6, farbe); }
       return;
     }
-    s.fillStyle = LICHT;
-    s.beginPath();
     if (m.brille < 3) { // unter der Brille sind die Augen nicht zu sehen
-      muster(AUGE[m.links], 3 + m.x, 2 + m.y);
-      muster(AUGE[m.rechts], 18 + m.x, 2 + m.y);
+      muster(s, AUGE[m.links], 3 + m.x, 2 + m.y, LICHT);
+      muster(s, AUGE[m.rechts], 18 + m.x, 2 + m.y, LICHT);
     }
-    if (m.brille > -99) { muster(BRILLE, 2, m.brille); }
+    if (m.brille > -99) { muster(s, BRILLE, 2, m.brille, LICHT); }
     const mund = MUND[m.mund];
-    const mundX = mund.length ? (BREIT - mund[0].length) / 2 : 0, mundY = m.mund.indexOf('bart') === 0 ? 10 : 12;
-    muster(mund, mundX, mundY);
-    for (let i = 0; i < m.punkte; i++) { muster(['##', '##'], 8 + i * 4 + (i > 0 ? 0.5 : 0) + (i > 1 ? 0.5 : 0), 12); }
+    if (mund.length) {
+      muster(s, mund, (BREIT - mund[0].length) / 2, m.mund.indexOf('bart') === 0 ? 10 : 12, { '#': LICHT, o: '#ff8d8d' });
+    }
+    for (let i = 0; i < m.punkte; i++) { muster(s, ['##', '##'], 8 + i * 4 + (i > 0 ? 0.5 : 0) + (i > 1 ? 0.5 : 0), 12, LICHT); }
     if (m.wellen) { // Schallwellen links und rechts
       const w = m.wellen === 1 ? [6, 7, 8] : [4, 5, 6, 7, 8, 9, 10];
-      w.forEach(function (y) { kreis(s, m.wellen === 1 ? 1 : 0, y, 10.5); kreis(s, m.wellen === 1 ? 25 : 26, y, 10.5); });
-    }
-    s.fill();
-    if (m.mund.indexOf('zunge') === 0) {
-      s.fillStyle = '#ff8d8d';
-      s.beginPath();
-      muster(mund, mundX, mundY, 'o');
-      s.fill();
+      w.forEach(function (y) { kreis(s, m.wellen === 1 ? 1 : 0, y, LICHT, 10.5); kreis(s, m.wellen === 1 ? 25 : 26, y, LICHT, 10.5); });
     }
   }
 
@@ -1436,7 +1452,94 @@
     const flaeche = stufe === 1 ? el('schonerbild') : el('gesichtsbild');
     const m = miene(), jetzt = stufe + JSON.stringify(m);
     if (jetzt !== gezeichnet) { gezeichnet = jetzt; zeichne(flaeche, m); }
+    if (stufe === 1) { zeichneWetter(); }
   }, 150);
+
+  // ---------- Wetter im Bildschirmschoner ----------
+  // Y Sonne, M Mond, W helle Wolke, G graue Wolke, B Regen, S Schnee, Z Blitz
+  const WETTERFARBEN = { Y: '#ffd34d', M: '#ffe9a8', W: '#dfe8ee', G: '#8fa1ad', B: '#5db7ff', S: '#ffffff', Z: '#ffd34d' };
+  const WOLKE = ['....WWWW.....', '..WWWWWWWW...', '.WWWWWWWWWWW.', 'WWWWWWWWWWWWW', '.WWWWWWWWWWW.'];
+  // Zwei Bilder wechseln sich ab, so fällt der Regen und der Blitz zuckt.
+  const WETTERBILD = {
+    sonne: [['......Y......', '..Y.......Y..', '.....YYY.....', '....YYYYY....', '.Y..YYYYY..Y.', '....YYYYY....', '.....YYY.....', '..Y.......Y..', '......Y......']],
+    mond: [['.....MMM.....', '....MMM......', '...MMM.......', '...MMM.......', '...MMM....M..', '...MMMM..MM..', '....MMMMMM...', '.....MMMM....']],
+    sonnewolke: [['........Y....', '.....Y.....Y.', '.......YYY...', '......YYYYY..', '....WWWYYYY.Y', '..WWWWWWYYY..', '.WWWWWWWWWW..', 'WWWWWWWWWWWW.', '.WWWWWWWWWW..']],
+    mondwolke: [['.......MMM...', '......MM.....', '......MM.....', '......MMM..M.', '....WWWMMMM..', '..WWWWWWMM...', '.WWWWWWWWWW..', 'WWWWWWWWWWWW.', '.WWWWWWWWWW..']],
+    wolke: [['.............', '......GGG....', '.....GGGGG...', '..WWWWGGGGG..', '.WWWWWWGGGGG.', 'WWWWWWWWGGGGG', 'WWWWWWWWWGGG.', '.WWWWWWWW....']],
+    nebel: [['.............', '..GGGGGGGG...', '.............', 'GGGGGGGGGGG..', '.............', '..WWWWWWWWWWW', '.............', '.GGGGGGGGG...']],
+    regen: [WOLKE.concat(['.............', '..B...B...B..', '.B...B...B...', '.............']), WOLKE.concat(['.............', '.............', '...B...B...B.', '..B...B...B..'])],
+    schnee: [WOLKE.concat(['.............', '..S...S...S..', '.............', '....S...S....']), WOLKE.concat(['.............', '....S...S....', '.............', '..S...S...S..'])],
+    gewitter: [WOLKE.concat(['......ZZ.....', '.....ZZ......', '......ZZ.....', '.....Z.......']), WOLKE.concat(['.............', '..B.......B..', '.B.......B...', '.............'])]
+  };
+  const ZIFFER = {
+    0: ['###', '#.#', '#.#', '#.#', '###'], 1: ['.#.', '##.', '.#.', '.#.', '###'], 2: ['###', '..#', '###', '#..', '###'],
+    3: ['###', '..#', '###', '..#', '###'], 4: ['#.#', '#.#', '###', '..#', '..#'], 5: ['###', '#..', '###', '..#', '###'],
+    6: ['###', '#..', '###', '#.#', '###'], 7: ['###', '..#', '..#', '.#.', '.#.'], 8: ['###', '#.#', '###', '#.#', '###'],
+    9: ['###', '#.#', '###', '..#', '###'], '-': ['..', '..', '##', '..', '..'], '°': ['##', '##', '..', '..', '..']
+  };
+  let standby = null;       // { bild, grad, text, ort, zeit }
+  let wetterAb = 0, wetterOrt = '', wetterGezeichnet = '';
+
+  function wetterbild(code, tag) {
+    if (code === 0) { return tag ? 'sonne' : 'mond'; }
+    if (code <= 2) { return tag ? 'sonnewolke' : 'mondwolke'; }
+    if (code === 3) { return 'wolke'; }
+    if (code <= 48) { return 'nebel'; }
+    if (code <= 67) { return 'regen'; }
+    if (code <= 77) { return 'schnee'; }
+    if (code <= 82) { return 'regen'; }
+    return code <= 86 ? 'schnee' : 'gewitter';
+  }
+
+  async function ladeStandbyWetter() {
+    const ort = einst.ort;
+    if (ort !== wetterOrt) { standby = null; wetterAb = 0; wetterOrt = ort; }
+    if (ort && stufe !== 2 && !document.hidden && Date.now() > wetterAb) {
+      wetterAb = Date.now() + 30 * 60 * 1000;
+      try {
+        const o = await findeOrt();
+        const d = await hole('https://api.open-meteo.com/v1/forecast?latitude=' + o.breite + '&longitude=' + o.laenge +
+          '&current=temperature_2m,weather_code,is_day&hourly=precipitation_probability&forecast_hours=12&timezone=auto', null, null, 8000);
+        if (ort !== einst.ort) { return; }
+        const code = d.current.weather_code, bild = wetterbild(code, d.current.is_day === 1);
+        const risiko = Math.max.apply(null, d.hourly.precipitation_probability.map(Number)); // in den nächsten 12 Stunden
+        standby = {
+          bild: bild, grad: Math.round(d.current.temperature_2m), zeit: Date.now(),
+          text: risiko >= 20 ? (bild === 'schnee' ? 'Schnee ' : 'Regen ') + risiko + ' %' : wetterlage(code)
+        };
+      } catch (e) {
+        wetterAb = Date.now() + 10 * 60 * 1000;
+        protokolliere('Wetter im Standby: ' + e.message);
+      }
+    }
+    if (standby && Date.now() - standby.zeit > 2 * 60 * 60 * 1000) { standby = null; } // Veraltetes nicht zeigen
+    if (el('schonerwetter').hidden === !!standby) {
+      el('schonerwetter').hidden = !standby;
+      el('schonerfigur').classList.toggle('mitwetter', !!standby);
+      if (stufe === 1) { wandereWeiter(true); }
+    }
+    if (standby) { el('wettertext').textContent = standby.text; }
+  }
+  setInterval(ladeStandbyWetter, 5000);
+
+  function zeichneWetter() {
+    if (!standby) { return; }
+    const bilder = WETTERBILD[standby.bild], nr = Math.floor(schlag / 5) % bilder.length;
+    const jetzt = standby.bild + nr + standby.grad;
+    if (jetzt === wetterGezeichnet) { return; }
+    wetterGezeichnet = jetzt;
+    const flaeche = el('wetterbild'), s = flaeche.getContext('2d');
+    s.fillStyle = '#000';
+    s.fillRect(0, 0, flaeche.width, flaeche.height);
+    muster(s, bilder[nr], 0, 0, WETTERFARBEN);
+    const zeichen = (standby.grad + '°').split('').map(function (z) { return ZIFFER[z]; });
+    const breite = zeichen.reduce(function (b, z) { return b + z[0].length + 1; }, -1);
+    let x = Math.floor((13 - breite) / 2);
+    zeichen.forEach(function (z) {
+      muster(s, z, x, 10, standby.grad <= 0 ? '#8fd0ff' : standby.grad >= 25 ? '#ffb35c' : LICHT);
+      x += z[0].length + 1;
+    });
+  }
 
   // ---------- Ruhe, Bildschirmschoner und Nacht ----------
   const RUHE_NACH = 3 * 60 * 1000; // dann verschwindet eine alte Antwort

@@ -5,12 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <meta name="robots" content="noindex">
 <!-- Die Seite darf nur mit den beiden KI-Anbietern und dem Wetterdienst sprechen. Das schützt die gespeicherten Schlüssel. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://api.groq.com https://api.deepgram.com https://generativelanguage.googleapis.com https://api.open-meteo.com https://geocoding-api.open-meteo.com">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; manifest-src 'self'; worker-src 'self'; img-src 'self'; connect-src 'self' https://api.groq.com https://api.deepgram.com https://generativelanguage.googleapis.com https://api.open-meteo.com https://geocoding-api.open-meteo.com">
 <meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
 <title>Assistent</title>
 <style>
   * { box-sizing: border-box; }
-  :root { --licht: #a9f5bd; --warnung: #ffbd59; --flaeche: #111613; --rand: #35403a; --leise: #a8b3ac; color-scheme: dark; }
+  :root { --schrift: 30px; --licht: #a9f5bd; --warnung: #ffbd59; --flaeche: #111613; --rand: #35403a; --leise: #a8b3ac; color-scheme: dark; }
   html, body { height: 100%; margin: 0; background: #000; }
   body { font: 20px/1.4 Roboto, sans-serif; color: #fff; }
   button { min-height: 80px; margin: 0; border: 2px solid var(--rand); border-radius: 40px; padding: 0 20px; background: var(--flaeche); color: #fff; font: 500 22px/1.15 Roboto, sans-serif; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
@@ -43,7 +45,7 @@
   #platz { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
   #platz.fest { overflow: hidden; }
   #mehr { flex: none; height: 26px; font-size: 16px; line-height: 26px; color: var(--licht); visibility: hidden; }
-  #antwort { position: relative; font-size: 30px; line-height: 42px; font-weight: 500; white-space: pre-line; overflow-wrap: break-word; }
+  #antwort { position: relative; font-size: var(--schrift); line-height: calc(var(--schrift) * 1.4); font-weight: 500; white-space: pre-line; hyphens: auto; overflow-wrap: break-word; }
   #antwort.wandert { transition: transform .8s ease-in-out; will-change: transform; }
   #antwort.laeuft span { color: #77837b; }
   #antwort.laeuft span.gesagt { color: #fff; }
@@ -51,7 +53,7 @@
   .gross #platz { flex: 0 1 auto; }
   .gross #mehr { display: none; }
   .gross #frage { margin-bottom: 2px; }
-  .gross #antwort { line-height: 38px; }
+  .gross #antwort { font-size: min(var(--schrift), 34px); line-height: 1.27; hyphens: manual; }
   .antwort #lesen, .pruefen #lesen { flex: 1; }
 
   /* Lautstärke beim Zuhören */
@@ -211,6 +213,8 @@
   <h2>Bedienung und Anzeige</h2>
   <div class="felder">
     <label>Automatisch senden nach<select id="pruefzeit"><option value="5">5 Sekunden</option><option value="8">8 Sekunden</option><option value="10">10 Sekunden</option><option value="15">15 Sekunden</option><option value="20">20 Sekunden</option></select></label>
+    <label>Schriftgröße der Antworten<select id="schrift"><option value="28">klein</option><option value="30">normal</option><option value="34">groß</option><option value="38">sehr groß</option><option value="44">riesig</option></select></label>
+    <label>Wetter im Standby (braucht einen Wohnort)<select id="wetterStandby"><option value="an">an</option><option value="aus">aus</option></select></label>
     <label>Nur das Gesicht zeigen nach<select id="gesichtNach"><option value="30">30 Sekunden</option><option value="60">1 Minute</option><option value="120">2 Minuten</option><option value="300">5 Minuten</option><option value="600">10 Minuten</option></select></label>
     <label>Bildschirm abschalten nach<select id="ausNach"><option value="10">10 Minuten</option><option value="20">20 Minuten</option><option value="30">30 Minuten</option><option value="60">60 Minuten</option><option value="0">nie</option></select></label>
     <label>Abschalten bedeutet<select id="ausArt"><option value="schwarz">schwarz, Antippen weckt</option><option value="aus">ganz aus, Einschalttaste weckt</option></select></label>
@@ -221,6 +225,12 @@
     <label>Nachtmodus (dunkles, schlafendes Gesicht)<select id="nachtmodus"><option value="an">an</option><option value="aus">aus</option></select></label>
     <label>Nacht beginnt um<input id="nachtVon" type="time"></label>
     <label>Nacht endet um<input id="nachtBis" type="time"></label>
+  </div>
+
+  <div id="installation" hidden>
+    <h2>Installation</h2>
+    <p>Als App startet der Assistent ohne Browserleiste.</p>
+    <button id="installieren">App auf dem Startbildschirm installieren</button>
   </div>
 
   <h2>Geschützter Bereich</h2>
@@ -260,6 +270,7 @@
 <script>
 (function () {
   'use strict';
+  const EIGENES = document.currentScript.textContent; // für den Vergleich mit neuen Fassungen
 
   const el = function (id) { return document.getElementById(id); };
 
@@ -280,6 +291,8 @@
     beschreibung: 'Du bist ein kleiner KI-Assistent auf dem Schreibtisch und möchtest bei alltäglichen Fragen oder Problemen helfen. Der Sohn von {Name} hat dich entwickelt, damit du jederzeit für {Name} da bist.',
     ort: '',
     pruefzeit: '10',
+    schrift: '30',
+    wetterStandby: 'an',
     gesichtNach: '60',
     ausNach: '30',
     ausArt: 'schwarz',
@@ -309,6 +322,9 @@
   // Text aus dem früheren Feld „Eigene Beschreibung“ übernehmen
   if (einst.eigenheiten && einst.beschreibung === STANDARD.beschreibung) { einst.beschreibung += ' ' + einst.eigenheiten; }
 
+  function wendeAn() { document.documentElement.style.setProperty('--schrift', einst.schrift + 'px'); }
+  wendeAn();
+
   // Nur Abweichungen speichern, damit neue Startwerte aus Updates auch ankommen.
   function speichereEinstellungen() {
     const abweichend = {};
@@ -317,6 +333,7 @@
       if (wert && wert !== STANDARD[f]) { abweichend[f] = wert; }
     });
     einst = Object.assign({}, STANDARD, abweichend);
+    wendeAn();
     fuelleFelder();
     return sichere('assistent-einstellungen', abweichend);
   }
@@ -1491,8 +1508,9 @@
     return code <= 86 ? 'schnee' : 'gewitter';
   }
 
+  function standbyOrt() { return einst.wetterStandby === 'an' ? einst.ort : ''; }
   async function ladeStandbyWetter() {
-    const ort = einst.ort;
+    const ort = standbyOrt();
     if (ort !== wetterOrt) { standby = null; wetterAb = 0; wetterOrt = ort; }
     if (ort && stufe !== 2 && !document.hidden && Date.now() > wetterAb) {
       wetterAb = Date.now() + 30 * 60 * 1000;
@@ -1500,7 +1518,7 @@
         const o = await findeOrt();
         const d = await hole('https://api.open-meteo.com/v1/forecast?latitude=' + o.breite + '&longitude=' + o.laenge +
           '&current=temperature_2m,weather_code,is_day&hourly=precipitation_probability&forecast_hours=12&timezone=auto', null, null, 8000);
-        if (ort !== einst.ort) { return; }
+        if (ort !== standbyOrt()) { return; }
         const code = d.current.weather_code, bild = wetterbild(code, d.current.is_day === 1);
         const risiko = Math.max.apply(null, d.hourly.precipitation_probability.map(Number)); // in den nächsten 12 Stunden
         standby = {
@@ -1779,7 +1797,7 @@
 
   // ---------- Vollbild ----------
   function zeigeVollbildTaste() {
-    el('vollbild').hidden = !document.fullscreenEnabled || !!document.fullscreenElement;
+    el('vollbild').hidden = !document.fullscreenEnabled || !!document.fullscreenElement || matchMedia('(display-mode: fullscreen)').matches;
   }
   el('vollbild').onclick = function () {
     document.documentElement.requestFullscreen().then(function () {
@@ -1789,7 +1807,59 @@
   document.addEventListener('fullscreenchange', zeigeVollbildTaste);
   zeigeVollbildTaste();
 
+  // ---------- Installation ----------
+  let angebot = null; // Chrome meldet sich, sobald die App installiert werden kann
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();
+    angebot = e;
+    el('installation').hidden = false;
+  });
+  el('installieren').onclick = function () { if (angebot) { angebot.prompt(); angebot = null; el('installation').hidden = true; } };
+  window.addEventListener('appinstalled', function () { el('installation').hidden = true; });
+
+  // ---------- Updates ----------
+  // sw.js lädt beim Start die neueste Fassung. Weil das Gerät dauerhaft läuft, sucht die App zusätzlich
+  // alle 3 Stunden nach einer neuen Fassung und übernimmt sie im Standby von selbst.
+  let grundlage = '', updateWartet = false;
+
+  async function pruefeUpdate() {
+    let text;
+    try {
+      const a = await fetch('./index.html?pruefen=' + Date.now(), { cache: 'no-store' });
+      if (!a.ok) { return; }
+      text = (await a.text()).replace(/\r\n/g, '\n');
+    } catch (e) { return; } // ohne Netz einfach später nochmal
+    // Nur eine vollständige Fassung dieser App zählt, keine Fehlerseite und keine WLAN-Anmeldeseite.
+    if (text.indexOf('<title>Assistent</title>') < 0 || !/<\/html>\s*$/.test(text)) { return; }
+    updateWartet = text.indexOf(EIGENES) < 0 || (!!grundlage && text !== grundlage);
+    grundlage = grundlage || text;
+  }
+  function uebernehmeUpdate() {
+    const letztes = Number(lade('assistent-update', 0));
+    if (!updateWartet || stufe === 0 || el('chat').hidden || Date.now() - letztes < 60 * 60 * 1000) { return; }
+    sichere('assistent-update', Date.now()); // höchstens einmal pro Stunde neu laden
+    sessionStorage.setItem('assistent-weiter', JSON.stringify({ bedient: bedient, vollSeit: vollSeit }));
+    location.reload();
+  }
+  setTimeout(pruefeUpdate, 15000);
+  setInterval(pruefeUpdate, 3 * 60 * 60 * 1000);
+  setInterval(uebernehmeUpdate, 5000);
+  if (navigator.serviceWorker) {
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(function (e) { protokolliere('Updates: ' + e.message); });
+  }
+
   ruhe();
+  // Nach einem Update gleich wieder in den Standby, damit der Bildschirm nachts nicht hell wird.
+  try {
+    const weiter = JSON.parse(sessionStorage.getItem('assistent-weiter'));
+    sessionStorage.removeItem('assistent-weiter');
+    if (weiter) {
+      bedient = weiter.bedient;
+      vollSeit = weiter.vollSeit;
+      el('schoner').classList.toggle('nacht', istNacht());
+      setzeStufe(1);
+    }
+  } catch (e) {}
 })();
 </script>
 </body>

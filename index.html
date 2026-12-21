@@ -27,6 +27,11 @@
   #tasten > * { margin-top: 10px; }
   #sprechen { min-height: 120px; font-size: 30px; touch-action: manipulation; }
   #sprechen.hoert { background: #2fbf5b; animation: puls 1s ease-in-out infinite alternate; }
+  #pegelrahmen { height: 16px; border-radius: 8px; background: #22384a; overflow: hidden; }
+  #pegel { height: 100%; background: #2fbf5b; transform: scaleX(0); transform-origin: left; }
+  #antwort { position: relative; }
+  #antwort.laeuft span { color: #8ba0b1; }
+  #antwort.laeuft span.gesagt { color: #fff; }
   @keyframes puls { from { opacity: 1; } to { opacity: .65; } }
   #pruefen { display: flex; flex-wrap: wrap; justify-content: space-between; }
   #senden { width: 100%; min-height: 100px; margin-bottom: 10px; font-size: 30px; }
@@ -45,7 +50,7 @@
   #einstellungen input, #einstellungen select { height: 52px; }
   #einstellungen button { width: 100%; margin-top: 14px; font-size: 22px; }
   #e-meldung { font-weight: bold; min-height: 1.4em; margin: 12px 0 0; white-space: pre-line; }
-  #protokoll, #ablaeufe { white-space: pre-wrap; overflow-wrap: break-word; font: 14px/1.4 monospace; background: #fff; padding: 8px; }
+  #protokoll { white-space: pre-wrap; overflow-wrap: break-word; font: 14px/1.4 monospace; background: #fff; padding: 8px; }
 </style>
 </head>
 <body>
@@ -59,6 +64,7 @@
   <div id="tasten">
     <button id="weiter" class="zweit" hidden>Weiter</button>
     <button id="neu" class="zweit" hidden>Neue Frage</button>
+    <div id="pegelrahmen" hidden><div id="pegel"></div></div>
     <button id="sprechen"></button>
     <div id="pruefen" hidden>
       <button id="senden">Senden</button>
@@ -75,9 +81,11 @@
   <label>Groq-Ersatzmodell<input id="groqErsatz" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
   <label>Gemini-Schlüssel (freiwillig)<input id="geminiKey" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
   <label>Gemini-Modell<input id="geminiModell" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+  <label>Spracherkennung<select id="hoeren"><option value="groq">Groq (Denkpausen möglich)</option><option value="handy">Handy (Text erscheint sofort)</option></select></label>
+  <label>Groq-Modell für die Spracherkennung<input id="hoermodell" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
   <label>Nachdenken<select id="denken"><option value="low">kurz, dafür schnell</option><option value="medium">mittel</option><option value="high">gründlich, dafür langsamer</option></select></label>
   <label>Websuche<select id="websuche"><option value="an">an</option><option value="aus">aus</option></select></label>
-  <label>Wohnort für das Wetter (freiwillig)<input id="ort" autocomplete="off"></label>
+  <label>Wohnort für das Wetter, zum Beispiel „49074 Osnabrück“ (freiwillig)<input id="ort" autocomplete="off"></label>
   <p>Wetterdaten: Open-Meteo.com (CC BY 4.0)</p>
   <label>Automatisch senden nach<select id="pruefzeit"><option value="5">5 Sekunden</option><option value="8">8 Sekunden</option><option value="10">10 Sekunden</option><option value="15">15 Sekunden</option><option value="20">20 Sekunden</option></select></label>
   <label>Antworten vorlesen<select id="vorlesen"><option value="an">an</option><option value="aus">aus</option></select></label>
@@ -91,9 +99,6 @@
   <h2>Fehlerprotokoll</h2>
   <div id="protokoll"></div>
   <button id="protokoll-leeren" class="zweit">Protokoll leeren</button>
-  <h2>Letzte Aufnahmen</h2>
-  <p>Sekunden und Ereignisse, ohne das Gesagte.</p>
-  <div id="ablaeufe"></div>
 </div>
 
 <script>
@@ -109,6 +114,8 @@
     groqErsatz: 'openai/gpt-oss-20b',
     geminiKey: '',
     geminiModell: 'gemini-3.5-flash-lite',
+    hoeren: 'groq',
+    hoermodell: 'whisper-large-v3',
     denken: 'medium',
     websuche: 'an',
     ort: '',
@@ -152,7 +159,6 @@
   }
   function zeigeProtokoll() {
     el('protokoll').textContent = lade('assistent-protokoll', []).join('\n\n') || 'Keine Fehler.';
-    el('ablaeufe').textContent = ablaeufe.map(function (a) { return a.join(' | '); }).join('\n\n') || 'Noch keine.';
   }
 
   // ---------- KI-Anbieter ----------
@@ -164,10 +170,11 @@
     const stopp = new AbortController();
     const uhr = setTimeout(function () { stopp.abort(); }, limit);
     try {
+      const istFormular = inhalt instanceof FormData; // dann setzt der Browser den Content-Type selbst
       const antwort = await fetch(url, inhalt ? {
         method: 'POST',
-        headers: Object.assign({ 'Content-Type': 'application/json' }, kopf),
-        body: JSON.stringify(inhalt),
+        headers: istFormular ? kopf : Object.assign({ 'Content-Type': 'application/json' }, kopf),
+        body: istFormular ? inhalt : JSON.stringify(inhalt),
         signal: stopp.signal
       } : { signal: stopp.signal });
       const roh = await antwort.text();
@@ -316,13 +323,25 @@
     return 'Gewitter';
   }
 
+  // Der Dienst kennt nur einzelne Ortsnamen. Aus „49328 Melle Buer“ wird deshalb jedes Wort einzeln gesucht,
+  // und der Treffer gewinnt, zu dem die übrigen Angaben (Postleitzahl, Stadt, Bundesland) am besten passen.
   async function findeOrt() {
-    if (!gefunden || gefunden.suche !== einst.ort) {
-      const d = await hole('https://geocoding-api.open-meteo.com/v1/search?count=1&language=de&name=' + encodeURIComponent(einst.ort), null, null, 8000);
-      if (!d.results || !d.results.length) { throw new Error('Ort nicht gefunden'); }
-      const o = d.results[0];
-      gefunden = { suche: einst.ort, name: o.name + (o.admin1 ? ' (' + o.admin1 + ')' : ''), breite: o.latitude, laenge: o.longitude };
+    if (gefunden && gefunden.suche === einst.ort) { return gefunden; }
+    const teile = einst.ort.split(/[\s,;/()-]+/).filter(function (t) { return t.length > 1; });
+    const namen = [einst.ort].concat(teile.length > 1 ? teile.filter(function (t) { return !/\d/.test(t); }) : []);
+    let bester = null, punkte = -1;
+    for (const name of namen) {
+      const d = await hole('https://geocoding-api.open-meteo.com/v1/search?count=20&language=de&countryCode=DE&name=' + encodeURIComponent(name), null, null, 8000);
+      (d.results || []).forEach(function (o) {
+        const angaben = [o.name, o.admin1, o.admin2, o.admin3, o.admin4].concat(o.postcodes || []).join(' ').toLowerCase();
+        const p = teile.filter(function (t) { return angaben.indexOf(t.toLowerCase()) >= 0; }).length;
+        if (p > punkte) { bester = o; punkte = p; }
+      });
+      if (punkte === teile.length) { break; }
     }
+    if (!bester) { throw new Error('Ort nicht gefunden'); }
+    const zusatz = [bester.admin3, bester.admin1].filter(function (t) { return t && t !== bester.name; }).join(', ');
+    gefunden = { suche: einst.ort, name: bester.name + (zusatz ? ' (' + zusatz + ')' : ''), breite: bester.latitude, laenge: bester.longitude };
     return gefunden;
   }
 
@@ -370,6 +389,7 @@
     el('sprechen').textContent = TASTE[neu] || 'Tippen und sprechen';
     el('sprechen').classList.toggle('hoert', neu === 'hoeren');
     el('sprechen').disabled = neu === 'denken' || neu === 'moment';
+    el('pegelrahmen').hidden = neu !== 'hoeren';
     el('kopf').hidden = neu !== 'ruhe' && neu !== 'antwort';
     zeigeAntwort(text);
   }
@@ -402,123 +422,216 @@
   };
 
   // ---------- Spracheingabe ----------
-  // Einmal tippen startet das Zuhören, „Fertig“ beendet es. Bei Stille hört Android von selbst auf,
-  // dann wird neu gestartet und der bisherige Text behalten.
-  const Erkennung = window.SpeechRecognition || window.webkitSpeechRecognition;
+  // Zwei Wege: Normalerweise nimmt die App selbst auf und Groq schreibt den Text (Denkpausen stören nicht).
+  // Ersatz ist die Spracherkennung des Handys, die bei Stille von selbst aufhört.
   const NICHT_VERSTANDEN = 'Ich habe dich nicht verstanden, versuch es bitte nochmal.';
-  const STILLE_RUNDEN = 2;  // so oft hintereinander darf nichts Neues kommen, dann ist Schluss
-  const FEHLVERSUCHE = 3;   // so oft darf der Neustart hintereinander scheitern
-  let aufnahme = null;
-  const ablaeufe = []; // die letzten Aufnahmen, sichtbar in den Einstellungen
+  const KEIN_MIKROFON = 'Ich darf das Mikrofon noch nicht benutzen.';
+  const NOCHMAL_SPRECHEN = 'Das hat nicht geklappt. Sprich es bitte nochmal.';
+  const Erkennung = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let aufnahme = null;   // laufende Aufnahme: { fertig: Funktion für die Taste „Fertig“ }
+  let handyBis = 0;      // bis dahin die Handy-Erkennung nehmen, weil Groq gerade nicht ging
 
   // bisher: schon erkannter Text, an den angehängt wird („Weiter sprechen“)
   function starteAufnahme(bisher) {
     if (aufnahme || (zustand !== 'ruhe' && zustand !== 'antwort' && zustand !== 'pruefen')) { return; }
     clearInterval(zaehler);
     schweige();
-    if (!Erkennung) {
-      protokolliere('Spracherkennung fehlt in diesem Browser');
+    const groqGeht = einst.hoeren === 'groq' && einst.groqKey && window.MediaRecorder && navigator.mediaDevices;
+    if (groqGeht && (Date.now() > handyBis || !Erkennung)) { hoereMitGroq(bisher); }
+    else if (Erkennung) { hoereMitHandy(bisher); }
+    else {
+      protokolliere('Keine Spracherkennung möglich');
       ruhe('Ich kann hier leider nicht zuhören.');
-      return;
     }
-    const a = aufnahme = { r: null, bereit: false, beendet: false, gehoert: false, text: bisher, fehler: '', uhr: 0, abschluss: abschluss, merke: merke };
-    let runden = 0, stille = 0, fehlversuche = 0;
+  }
 
-    // Ablauf für die Fehlersuche mitschreiben: nur Zeitpunkte und Textlängen, nie das Gesagte.
-    const beginn = Date.now(), ablauf = [];
-    ablaeufe.unshift(ablauf);
-    ablaeufe.length = Math.min(ablaeufe.length, 5);
-    function merke(was) {
-      if (ablauf.length < 60) { ablauf.push(((Date.now() - beginn) / 1000).toFixed(1) + ' ' + was); }
+  function zeigeStart(bisher) {
+    wechsle('start', bisher ? 'Einen Moment …' : '', bisher || 'Gleich höre ich dir zu …');
+  }
+  function zeigeHoeren(bisher) {
+    if (navigator.vibrate) { navigator.vibrate(80); }
+    wechsle('hoeren', bisher ? 'Sprich ruhig weiter.' : 'Ich höre dir zu.', bisher || 'Jetzt sprechen!');
+  }
+  // Ende einer Aufnahme: mit Text zum Prüfen, sonst mit einer kurzen Meldung zurück.
+  function beendet(text, meldung) {
+    aufnahme = null;
+    if (text) { pruefe(text); } else { ruhe(meldung); }
+  }
+  function verbinde(bisher, neu) {
+    return bisher && neu ? bisher.replace(/[.…]+$/, '') + ' ' + neu : bisher || neu;
+  }
+
+  // ----- Weg 1: selbst aufnehmen, Groq schreibt mit -----
+  const LAENGSTENS = 90000;      // danach ist in jedem Fall Schluss
+  const STILLE_ENDE = 10000;     // so lange Stille nach dem Sprechen beendet die Aufnahme
+  const STILLE_ANFANG = 15000;   // so lange wird auf das erste Wort gewartet
+
+  function hoereMitGroq(bisher) {
+    const a = aufnahme = { fertig: fertig };
+    const teile = [];
+    let strom = null, rekorder = null, ton = null, takt = 0, schluss = false;
+    let gesprochen = false, spitze = 0;
+
+    zeigeStart(bisher);
+    navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+    }).then(function (s) {
+      strom = s;
+      const art = 'audio/webm;codecs=opus';
+      rekorder = new MediaRecorder(s, MediaRecorder.isTypeSupported(art) ? { mimeType: art, audioBitsPerSecond: 32000 } : {});
+      rekorder.ondataavailable = function (e) { if (e.data.size) { teile.push(e.data); } };
+      rekorder.onstop = auswerten;
+      rekorder.start();
+      zeigeHoeren(bisher);
+      ueberwache();
+    }).catch(function (e) {
+      raeumeAuf();
+      protokolliere('Aufnahme: ' + e.name + ' ' + e.message);
+      if (e.name !== 'NotAllowedError') { handyBis = Date.now() + 10 * 60 * 1000; }
+      if (a === aufnahme) { beendet(bisher, e.name === 'NotAllowedError' ? KEIN_MIKROFON : NOCHMAL_SPRECHEN); }
+    });
+
+    // Misst nur die Lautstärke, damit die App Sprechen und Stille unterscheiden kann.
+    function ueberwache() {
+      const beginn = Date.now();
+      let zuletztLaut = beginn, grundrauschen = 1, messer = null, werte = null, hinweis = false;
+      try {
+        ton = new AudioContext();
+        ton.resume();
+        messer = ton.createAnalyser();
+        messer.fftSize = 1024;
+        werte = new Uint8Array(messer.fftSize);
+        ton.createMediaStreamSource(strom).connect(messer);
+      } catch (e) { protokolliere('Lautstärke: ' + e.message); messer = null; }
+
+      takt = setInterval(function () {
+        const jetzt = Date.now();
+        if (jetzt - beginn > LAENGSTENS) { fertig(); return; }
+        if (!messer) { return; }
+        messer.getByteTimeDomainData(werte);
+        let summe = 0;
+        for (let i = 0; i < werte.length; i++) { const x = (werte[i] - 128) / 128; summe += x * x; }
+        const pegel = Math.sqrt(summe / werte.length);
+        spitze = Math.max(spitze, pegel);
+        grundrauschen = Math.min(pegel, grundrauschen * 1.01);
+        el('pegel').style.transform = 'scaleX(' + Math.min(1, pegel * 6).toFixed(2) + ')';
+
+        if (pegel > Math.max(0.015, grundrauschen * 2.5)) { gesprochen = true; zuletztLaut = jetzt; }
+        const still = jetzt - zuletztLaut;
+        if (gesprochen && hinweis !== still > 2500) {
+          hinweis = still > 2500;
+          el('frage').textContent = hinweis ? 'Denk ruhig nach. Oder tippe auf „Fertig“.' : 'Ich höre dir zu.';
+        }
+        if (still > (gesprochen ? STILLE_ENDE : STILLE_ANFANG)) { fertig(); }
+      }, 150);
     }
 
-    function zeigeStart() {
-      wechsle('start', a.text ? 'Einen Moment …' : '', a.text || 'Gleich höre ich dir zu …');
-      if (a.text) { el('sprechen').textContent = 'Fertig'; }
+    function fertig() {
+      if (!rekorder || schluss) { return; } // vorher ist das Mikrofon noch nicht bereit
+      schluss = true;
+      clearInterval(takt);
+      wechsle('moment', '', bisher || 'Ich schreibe es auf …');
+      // Kurz nachlaufen lassen, damit das letzte Wort nicht abgeschnitten wird.
+      setTimeout(function () { try { rekorder.stop(); } catch (e) { auswerten(); } }, 300);
     }
 
-    // Das alte Handy braucht einige Sekunden, bis es wirklich zuhört. Erst dann „Jetzt sprechen“ zeigen.
-    function bereit() {
-      if (a.bereit || a.beendet) { return; }
-      a.bereit = true;
-      clearTimeout(a.uhr);
-      merke('bereit');
-      if (navigator.vibrate) { navigator.vibrate(80); }
-      wechsle('hoeren', a.text ? 'Sprich ruhig weiter.' : 'Ich höre dir zu.', a.text || 'Jetzt sprechen!');
+    function raeumeAuf() {
+      clearInterval(takt);
+      el('pegel').style.transform = 'scaleX(0)';
+      if (strom) { strom.getTracks().forEach(function (t) { t.stop(); }); }
+      if (ton) { ton.close().catch(function () {}); }
     }
+
+    async function auswerten() {
+      const gemessen = !!ton;
+      raeumeAuf();
+      if (a !== aufnahme) { return; }
+      schluss = true;
+      // Praktisch nur Stille: gar nicht erst schicken, sonst erfindet die Erkennung Sätze.
+      if (!teile.length || (gemessen && !gesprochen && spitze < 0.008)) { beendet(bisher, NICHT_VERSTANDEN); return; }
+      try {
+        const neu = await schreibeMit(new Blob(teile, { type: teile[0].type || 'audio/webm' }), 'frage.webm');
+        beendet(verbinde(bisher, neu), NICHT_VERSTANDEN);
+      } catch (e) {
+        protokolliere('Groq-Spracherkennung: ' + e.message);
+        handyBis = Date.now() + 10 * 60 * 1000;
+        beendet(bisher, NOCHMAL_SPRECHEN);
+      }
+    }
+  }
+
+  async function schreibeMit(ton, dateiname) {
+    const daten = new FormData();
+    daten.append('file', ton, dateiname);
+    daten.append('model', einst.hoermodell);
+    daten.append('language', 'de');
+    daten.append('temperature', '0');
+    const d = await hole('https://api.groq.com/openai/v1/audio/transcriptions',
+      { Authorization: 'Bearer ' + einst.groqKey }, daten, 30000);
+    const t = (d.text || '').trim();
+    // Bei Stille erfindet das Modell gern Abspanntexte aus Filmen.
+    return /amara\.org|untertitel(ung)? (der|des|im auftrag|von)|fürs zuschauen/i.test(t) ? '' : t;
+  }
+
+  // ----- Weg 2: Spracherkennung des Handys -----
+  function hoereMitHandy(bisher) {
+    const a = aufnahme = { fertig: fertig };
+    let r = null, bereit = false, schluss = false, text = '', fehler = '', uhr = 0, versuche = 0;
+
+    zeigeStart(bisher);
+    hoere();
 
     function hoere() {
-      const r = a.r = new Erkennung();
-      const vorher = a.text;
-      const rundenBeginn = Date.now();
-      function gilt() { return a === aufnahme && a.r === r; }
-      runden++;
-      a.gehoert = false;
-      a.bereit = false;
-      a.fehler = '';
+      const diese = r = new Erkennung();
+      const beginn = Date.now();
+      function gilt() { return a === aufnahme && r === diese; }
+      function jetztBereit() {
+        if (!gilt() || bereit || schluss) { return; }
+        bereit = true;
+        clearTimeout(uhr);
+        zeigeHoeren(bisher);
+      }
+      fehler = '';
       r.lang = 'de-DE';
       r.interimResults = true;
       r.continuous = false; // der Dauerbetrieb ist auf Android unzuverlässig
-      r.onaudiostart = r.onspeechstart = function () { if (gilt()) { bereit(); } };
+      r.onaudiostart = r.onspeechstart = jetztBereit;
       r.onresult = function (e) {
         if (!gilt()) { return; }
-        bereit();
-        const t = fuegeZusammen(e.results);
-        if (t) {
-          a.gehoert = true;
-          merke('Text ' + t.length);
-          a.text = (vorher + ' ' + t).trim();
-          zeigeAntwort(a.text);
-        }
+        jetztBereit();
+        text = fuegeZusammen(e.results);
+        if (text) { zeigeAntwort(verbinde(bisher, text)); }
       };
-      r.onerror = function (e) { if (gilt()) { a.fehler = e.error; merke('Fehler ' + e.error); } };
+      r.onerror = function (e) { if (gilt()) { fehler = e.error; } };
       r.onend = function () {
         if (!gilt()) { return; }
-        merke('Ende');
-        clearTimeout(a.uhr);
-        if (a.beendet || runden >= 20 || /not-allowed|network|language/.test(a.fehler)) { abschluss(); return; }
-
-        let pause = 300;
-        if (a.gehoert) {
-          stille = fehlversuche = 0;
-        } else if ((!a.fehler || a.fehler === 'no-speech') && Date.now() - rundenBeginn > 1000) {
-          fehlversuche = 0;
-          if (++stille >= STILLE_RUNDEN) { abschluss(); return; }
-        } else { // sofort abgebrochen, das Mikrofon war wohl noch belegt: etwas länger warten
-          if (++fehlversuche >= FEHLVERSUCHE) { abschluss(); return; }
-          pause = 1000;
-        }
-        a.r = null;
-        zeigeStart();
-        a.uhr = setTimeout(function () { if (a === aufnahme) { hoere(); } }, pause);
+        clearTimeout(uhr);
+        const sofort = !text && !schluss && Date.now() - beginn < 1000 && !/not-allowed|network|language/.test(fehler);
+        if (sofort && ++versuche < 3) { // das Mikrofon war wohl noch belegt
+          bereit = false;
+          uhr = setTimeout(hoere, 1000);
+        } else { abschluss(); }
       };
-      merke('Start');
-      a.uhr = setTimeout(function () { // das Mikrofon wird gar nicht bereit
-        if (!gilt()) { return; }
-        a.fehler = 'keine Rückmeldung';
-        abschluss();
-        try { r.abort(); } catch (e) {}
-      }, 12000);
-      try { r.start(); } catch (e) { a.fehler = e.name; abschluss(); }
+      uhr = setTimeout(function () { fehler = 'keine Rückmeldung'; abschluss(); }, 12000);
+      try { r.start(); } catch (e) { fehler = e.name; abschluss(); }
+    }
+
+    function fertig() {
+      if (!bereit || schluss) { return; }
+      schluss = true;
+      wechsle('moment', '', verbinde(bisher, text) || 'Einen Moment …');
+      setTimeout(function () { try { r.stop(); } catch (e) {} }, 300);
+      uhr = setTimeout(abschluss, 8000); // falls sich die Erkennung nicht mehr meldet
     }
 
     function abschluss() {
       if (a !== aufnahme) { return; }
-      clearTimeout(a.uhr);
-      aufnahme = null;
-      if (a.fehler && a.fehler !== 'aborted' && a.fehler !== 'no-speech') { protokolliere('Spracherkennung: ' + a.fehler); }
-      if (a.text) { pruefe(a.text); return; }
-      if (a.fehler === 'not-allowed' || a.fehler === 'service-not-allowed') {
-        ruhe('Ich darf das Mikrofon noch nicht benutzen.');
-      } else if (a.fehler === 'network') {
-        ruhe(MELDUNG['nicht-erreichbar']);
-      } else {
-        ruhe(NICHT_VERSTANDEN);
-      }
+      clearTimeout(uhr);
+      if (fehler && fehler !== 'aborted' && fehler !== 'no-speech') { protokolliere('Handy-Spracherkennung: ' + fehler); }
+      beendet(verbinde(bisher, text),
+        /not-allowed/.test(fehler) ? KEIN_MIKROFON : fehler === 'network' ? MELDUNG['nicht-erreichbar'] : NICHT_VERSTANDEN);
+      try { r.abort(); } catch (e) {}
     }
-
-    zeigeStart();
-    hoere();
   }
 
   // Chrome auf Android meldet denselben Satz oft mehrfach und jedes Mal etwas länger
@@ -539,32 +652,8 @@
     return teile.join(' ');
   }
 
-  function beendeAufnahme() {
-    const a = aufnahme;
-    // Ungeduldiges Tippen, bevor das Mikrofon bereit ist, soll nichts abbrechen.
-    if (!a || a.beendet || (!a.bereit && !a.text)) { return; }
-    a.beendet = true;
-    a.merke('Fertig');
-    clearTimeout(a.uhr);
-    const r = a.r;
-    if (!r || !a.bereit) { // gerade zwischen zwei Runden: der Text ist schon vollständig
-      a.abschluss();
-      if (r) { try { r.abort(); } catch (e) {} }
-      return;
-    }
-    wechsle('moment', '', a.text || 'Einen Moment …');
-    // Kurz nachlaufen lassen, damit das letzte Wort nicht abgeschnitten wird.
-    setTimeout(function () { try { r.stop(); } catch (e) {} }, 300);
-    // Falls sich die Spracherkennung nicht mehr meldet, trotzdem weitermachen.
-    a.uhr = setTimeout(function () {
-      a.fehler = a.fehler || 'aborted';
-      a.abschluss();
-      try { r.abort(); } catch (e) {}
-    }, a.text && !a.gehoert ? 2000 : 8000);
-  }
-
   el('sprechen').onclick = function () {
-    if (aufnahme) { beendeAufnahme(); } else { starteAufnahme(''); }
+    if (aufnahme) { aufnahme.fertig(); } else { starteAufnahme(''); }
   };
 
   // ---------- Prüfen ----------
@@ -599,7 +688,7 @@
 
   // ---------- Vorlesen ----------
   const sprecher = window.speechSynthesis;
-  let satz = null; // global halten, sonst kann Chrome das Objekt vorzeitig wegräumen
+  let saetze = []; // global halten, sonst kann Chrome die Objekte vorzeitig wegräumen
   if (sprecher) {
     sprecher.getVoices(); // stößt das Laden der Stimmen an
     sprecher.onvoiceschanged = function () {
@@ -623,21 +712,126 @@
   }
 
   function liesVor(text) {
-    if (einst.vorlesen === 'an') { sprich(text, einst.stimme); }
+    if (einst.vorlesen === 'an') { sprich(text, einst.stimme, true); }
   }
-  function sprich(text, stimmenName) {
+
+  // Spricht Satz für Satz. Mit mitlaufen = true wird der Text im Takt der Stimme hell.
+  let lauf = 0;          // zählt hoch, damit abgebrochene Sätze nichts mehr verändern
+  let wortUhr = 0;
+  let woerter = [];      // die <span> der angezeigten Antwort
+  let folgen = true;     // Seiten automatisch umblättern, bis jemand selbst blättert
+  let tempo = lade('assistent-tempo', 75); // Millisekunden pro Buchstabe, lernt bei jedem Satz dazu
+
+  function sprich(text, stimmenName, mitlaufen) {
     if (!sprecher) { return; }
     schweige();
-    const s = satz = new SpeechSynthesisUtterance(text);
-    s.lang = 'de-DE';
+    const dieser = lauf;
     const stimme = deutscheStimmen().find(function (v) { return v.voiceURI === stimmenName; });
-    if (stimme) { s.voice = stimme; s.lang = stimme.lang; }
-    s.onerror = function (e) {
-      if (e.error !== 'interrupted' && e.error !== 'canceled') { protokolliere('Vorlesen: ' + e.error); }
-    };
-    sprecher.speak(s);
+    if (mitlaufen) { zeigeWoerter(text); }
+
+    saetze = teileInSaetze(text).map(function (satz) {
+      const s = new SpeechSynthesisUtterance(satz.text);
+      let beginn = 0, meldetWoerter = false;
+      s.lang = stimme ? stimme.lang : 'de-DE';
+      if (stimme) { s.voice = stimme; }
+      s.onstart = function () {
+        if (dieser !== lauf) { return; }
+        beginn = Date.now();
+        if (mitlaufen) { schaetze(satz.von, satz.bis); }
+      };
+      // Neuere Geräte melden jedes Wort genau. Auf Android 7 kommt das nicht, dort gilt die Schätzung.
+      s.onboundary = function (e) {
+        if (dieser !== lauf || !mitlaufen || e.name !== 'word') { return; }
+        if (!meldetWoerter) { meldetWoerter = true; clearTimeout(wortUhr); }
+        const davor = satz.text.slice(0, e.charIndex).split(/\s+/).filter(Boolean).length;
+        erhelle(Math.min(satz.von + davor, satz.bis));
+      };
+      s.onend = function () {
+        if (dieser !== lauf) { return; }
+        clearTimeout(wortUhr);
+        if (mitlaufen) { erhelle(satz.bis); }
+        const gemessen = (Date.now() - beginn) / gewicht(satz.text);
+        if (beginn && satz.text.length > 20 && gemessen > 30 && gemessen < 200) {
+          tempo = Math.round((tempo + gemessen) / 2);
+          sichere('assistent-tempo', tempo);
+        }
+      };
+      s.onerror = function (e) {
+        if (dieser !== lauf) { return; }
+        protokolliere('Vorlesen: ' + e.error);
+        schweige();
+      };
+      return s;
+    });
+    saetze.forEach(function (s) { sprecher.speak(s); });
+    // Kommt gar kein Ton, darf der Text nicht dunkel bleiben.
+    if (mitlaufen) { wortUhr = setTimeout(allesHell, 6000); }
+
+    function schaetze(nr, bis) {
+      clearTimeout(wortUhr);
+      if (dieser !== lauf) { return; }
+      erhelle(nr);
+      if (nr < bis) {
+        wortUhr = setTimeout(function () { schaetze(nr + 1, bis); }, gewicht(woerter[nr].textContent) * tempo);
+      }
+    }
   }
-  function schweige() { if (sprecher) { sprecher.cancel(); } }
+
+  function schweige() {
+    lauf++;
+    clearTimeout(wortUhr);
+    if (sprecher) { sprecher.cancel(); }
+    allesHell();
+  }
+
+  // Sprechdauer eines Textes in „Buchstaben“: Satzzeichen kosten eine kleine Pause, Ziffern werden lang gesprochen.
+  function gewicht(t) {
+    return t.length + 1 + 4 * (t.match(/[,;:.!?]/g) || []).length + 4 * (t.match(/\d/g) || []).length;
+  }
+
+  // Liefert { text, von, bis } mit den Nummern des ersten und letzten Wortes.
+  function teileInSaetze(text) {
+    const alle = text.split(/\s+/).filter(Boolean), liste = [];
+    let von = 0;
+    alle.forEach(function (wort, i) {
+      // „21.“ oder „z.“ beendet keinen Satz.
+      if (i === alle.length - 1 || /[!?]["“”)]*$/.test(wort) || /[a-zäöüß]{3,}["“”)]*[.:]["“”)]*$/i.test(wort)) {
+        liste.push({ text: alle.slice(von, i + 1).join(' '), von: von, bis: i });
+        von = i + 1;
+      }
+    });
+    return liste;
+  }
+
+  function zeigeWoerter(text) {
+    const a = el('antwort');
+    a.textContent = '';
+    a.classList.add('laeuft');
+    folgen = true;
+    woerter = [];
+    text.split(/(\s+)/).forEach(function (t) {
+      if (!t) { return; }
+      if (/^\s/.test(t)) { a.appendChild(document.createTextNode(t)); return; }
+      const w = document.createElement('span');
+      w.textContent = t;
+      a.appendChild(w);
+      woerter.push(w);
+    });
+    richteSeitenEin();
+  }
+
+  // Alle Wörter bis zu dieser Nummer hell zeigen und bei Bedarf umblättern.
+  function erhelle(nr) {
+    for (let i = nr; i >= 0 && woerter[i] && !woerter[i].className; i--) { woerter[i].className = 'gesagt'; }
+    const a = el('antwort'), w = woerter[nr];
+    if (!w || !folgen) { return; }
+    const oben = w.offsetTop;
+    if (oben < a.scrollTop || oben >= a.scrollTop + a.clientHeight) {
+      a.scrollTop = Math.floor(oben / a.clientHeight) * a.clientHeight;
+      beschrifteWeiter();
+    }
+  }
+  function allesHell() { el('antwort').classList.remove('laeuft'); }
 
   // Scrollen ruckelt auf dem Handy. Lange Antworten werden deshalb seitenweise gezeigt.
   const ZEILE = 42; // passt zur line-height von #antwort
@@ -666,6 +860,7 @@
   }
   function beschrifteWeiter() { el('weiter').textContent = amEnde() ? 'Von vorn' : 'Weiter'; }
   el('weiter').onclick = function () {
+    folgen = false;
     const a = el('antwort');
     a.scrollTop = amEnde() ? 0 : a.scrollTop + a.clientHeight;
     beschrifteWeiter();
@@ -690,6 +885,23 @@
   };
   el('protokoll-leeren').onclick = function () { sichere('assistent-protokoll', []); zeigeProtokoll(); };
 
+  // Eine Sekunde Stille als WAV (8 kHz, 16 Bit), nur um die Verbindung zu prüfen.
+  function stilleDatei() {
+    const n = 16000, d = new DataView(new ArrayBuffer(44 + n));
+    [0x52494646, 0, 0x57415645, 0x666d7420].forEach(function (w, i) { d.setUint32(i * 4, w); });
+    d.setUint32(4, 36 + n, true);
+    d.setUint32(16, 16, true);
+    d.setUint16(20, 1, true);
+    d.setUint16(22, 1, true);
+    d.setUint32(24, 8000, true);
+    d.setUint32(28, 16000, true);
+    d.setUint16(32, 2, true);
+    d.setUint16(34, 16, true);
+    d.setUint32(36, 0x64617461);
+    d.setUint32(40, n, true);
+    return new Blob([d.buffer], { type: 'audio/wav' });
+  }
+
   el('testen').onclick = async function () {
     if (!speichereEinstellungen()) { el('e-meldung').textContent = 'Speichern hat nicht geklappt.'; return; }
     const alle = wege();
@@ -706,6 +918,9 @@
           }
         };
       });
+    if (einst.groqKey && einst.hoeren === 'groq') {
+      tests.push({ name: 'Spracherkennung', los: async function () { await schreibeMit(stilleDatei(), 'test.wav'); return ''; } });
+    }
     if (einst.ort) {
       tests.push({ name: 'Wetter', los: async function () { await holeWetter(); return ' Ort: ' + gefunden.name; } });
     }

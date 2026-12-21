@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <meta name="robots" content="noindex">
 <!-- Die Seite darf nur mit den beiden KI-Anbietern und dem Wetterdienst sprechen. Das schützt die gespeicherten Schlüssel. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://api.groq.com https://generativelanguage.googleapis.com https://api.open-meteo.com https://geocoding-api.open-meteo.com">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://api.groq.com https://api.deepgram.com https://generativelanguage.googleapis.com https://api.open-meteo.com https://geocoding-api.open-meteo.com">
 <meta name="theme-color" content="#000000">
 <title>Assistent</title>
 <style>
@@ -127,7 +127,9 @@
   <label>Nacht beginnt um<input id="nachtVon" type="time"></label>
   <label>Nacht endet um<input id="nachtBis" type="time"></label>
   <label>Antworten vorlesen<select id="vorlesen"><option value="an">an</option><option value="aus">aus</option></select></label>
-  <label>Stimme<select id="stimme"></select></label>
+  <label>Deepgram-Schlüssel für die natürliche Stimme (freiwillig)<input id="deepgramKey" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+  <label>KI-Stimme<select id="kiStimme"><option value="aura-2-elara-de">Elara (Frau, ruhig und klar)</option><option value="aura-2-viktoria-de">Viktoria (Frau, warm und fröhlich)</option><option value="aura-2-aurelia-de">Aurelia (junge Frau, natürlich)</option><option value="aura-2-lara-de">Lara (junge Frau, einfühlsam)</option><option value="aura-2-kara-de">Kara (junge Frau, freundlich)</option><option value="aura-2-fabian-de">Fabian (älterer Mann, natürlich)</option><option value="aura-2-julius-de">Julius (Mann, locker)</option><option value="aus">aus, nur Handystimme</option></select></label>
+  <label>Ersatzstimme des Handys<select id="stimme"></select></label>
   <button id="stimme-testen" class="zweit">Stimme anhören</button>
   <label>Anweisung an die KI<textarea id="anweisung" rows="12"></textarea></label>
   <button id="speichern">Speichern</button>
@@ -165,6 +167,8 @@
     nachtVon: '22:00',
     nachtBis: '07:00',
     vorlesen: 'an',
+    deepgramKey: '',
+    kiStimme: 'aura-2-elara-de',
     stimme: '',
     anweisung: 'Du bist ein freundlicher Helfer für einen älteren Herrn, der dich per Sprache fragt, meist zu Computer, Handy und Technik. Antworte immer auf Deutsch und duze ihn. Antworte in höchstens drei kurzen Sätzen, mit einfachen Worten, ohne Fachbegriffe, ohne Aufzählungen und ohne Formatierung. Wenn die Frage unklar ist, stelle genau eine kurze Rückfrage, statt zu raten. Bei Anleitungen nenne nur den nächsten Schritt und frage, ob du weitermachen sollst. Wenn es um Passwörter, Geld, Bankdaten oder unerwartete Anrufe und Nachrichten von angeblichen Firmen geht, rate zur Vorsicht und empfiehl ihm, vorher seinen Sohn zu fragen.'
   };
@@ -210,7 +214,7 @@
   const ZEITLIMIT_SUCHE = 45000; // eine Websuche dauert deutlich länger
 
   // Ohne inhalt wird nur abgerufen (GET), sonst gesendet (POST).
-  async function hole(url, kopf, inhalt, limit) {
+  async function hole(url, kopf, inhalt, limit, alsTon) {
     const stopp = new AbortController();
     const uhr = setTimeout(function () { stopp.abort(); }, limit);
     try {
@@ -221,6 +225,7 @@
         body: istFormular ? inhalt : JSON.stringify(inhalt),
         signal: stopp.signal
       } : { signal: stopp.signal });
+      if (alsTon && antwort.ok) { return await antwort.blob(); }
       const roh = await antwort.text();
       if (!antwort.ok) {
         const fehler = new Error('Code ' + antwort.status + ': ' + roh.slice(0, 300));
@@ -764,7 +769,7 @@
   }
 
   function liesVor(text) {
-    if (einst.vorlesen === 'an') { sprich(text, einst.stimme, true); }
+    if (einst.vorlesen === 'an') { sprich(text, einst, true); }
   }
 
   // Spricht Satz für Satz. Mit mitlaufen = true wird der Text im Takt der Stimme hell und wandert mit.
@@ -774,15 +779,98 @@
   let aktuell = 0;       // Nummer des gerade gesprochenen Wortes
   let versatz = null;    // aktuelle Verschiebung des Textes in Pixeln
   let tempo = lade('assistent-tempo', 75); // Millisekunden pro Buchstabe, lernt bei jedem Satz dazu
+  let kiPauseBis = 0;    // nach einem Fehler spricht eine Weile das Handy
+  let tonanlage = null;  // spielt die KI-Stimme ab
 
-  function sprich(text, stimmenName, mitlaufen) {
-    if (!sprecher) { return; }
+  // wahl enthält deepgramKey, kiStimme und stimme
+  function sprich(text, wahl, mitlaufen) {
     schweige();
-    const dieser = lauf;
-    const stimme = deutscheStimmen().find(function (v) { return v.voiceURI === stimmenName; });
     if (mitlaufen) { zeigeWoerter(text); }
+    const liste = teileInSaetze(text);
+    if (wahl.deepgramKey && wahl.kiStimme !== 'aus' && (!mitlaufen || Date.now() > kiPauseBis)) {
+      sprichMitKI(liste, wahl, mitlaufen);
+    } else {
+      sprichMitHandy(liste, wahl, mitlaufen);
+    }
+  }
 
-    saetze = teileInSaetze(text).map(function (satz) {
+  // Lässt die Wörter nr bis bis nacheinander hell werden, takt = Millisekunden pro Buchstabe
+  function schaetze(nr, bis, takt, dieser) {
+    clearTimeout(wortUhr);
+    if (dieser !== lauf) { return; }
+    erhelle(nr);
+    if (nr < bis) {
+      wortUhr = setTimeout(function () { schaetze(nr + 1, bis, takt, dieser); }, gewicht(woerter[nr].textContent) * takt);
+    }
+  }
+  function satzFertig(satz) {
+    clearTimeout(wortUhr);
+    erhelle(satz.bis);
+    if (satz.bis === woerter.length - 1) { wortUhr = setTimeout(allesHell, 1200); bedient = Date.now(); } // fertig vorgelesen
+  }
+
+  // ----- Weg 1: natürliche KI-Stimme von Deepgram -----
+  function holeTon(text, wahl) {
+    return hole('https://api.deepgram.com/v1/speak?encoding=mp3&model=' + encodeURIComponent(wahl.kiStimme),
+      { Authorization: 'Token ' + wahl.deepgramKey }, { text: text }, 8000, true);
+  }
+
+  async function sprichMitKI(liste, wahl, mitlaufen) {
+    const dieser = lauf;
+    let i = 0;
+    if (mitlaufen) { wortUhr = setTimeout(allesHell, 10000); } // kommt gar nichts, darf der Text nicht dunkel bleiben
+    try {
+      const anlage = tonanlage = new AudioContext();
+      // Alle Sätze gleich anfordern, damit zwischen ihnen keine Lücke entsteht.
+      const toene = liste.map(function (satz) { return holeTon(satz.text, wahl); });
+      toene.forEach(function (t) { t.catch(function () {}); }); // Fehler werden unten behandelt
+      for (; i < liste.length; i++) {
+        const daten = await toene[i];
+        if (dieser !== lauf) { return; }
+        const ton = await anlage.decodeAudioData(await daten.arrayBuffer());
+        if (dieser !== lauf) { return; }
+        if (anlage.state !== 'running') {
+          await Promise.race([anlage.resume(), new Promise(function (r) { setTimeout(r, 1000); })]);
+          if (dieser !== lauf) { return; }
+          if (anlage.state !== 'running') { throw new Error('Ton ist gesperrt'); }
+        }
+        await new Promise(function (fertig) {
+          const quelle = anlage.createBufferSource();
+          quelle.buffer = ton;
+          quelle.connect(anlage.destination);
+          quelle.onended = fertig;
+          quelle.start();
+          if (mitlaufen) {
+            el('gesicht').classList.add('spricht');
+            schaetze(liste[i].von, liste[i].bis, ton.duration * 1000 / gewicht(liste[i].text), dieser);
+          }
+        });
+        if (dieser !== lauf) { return; }
+        if (mitlaufen) { satzFertig(liste[i]); }
+      }
+      schliesseTon();
+    } catch (e) {
+      if (dieser !== lauf) { return; }
+      protokolliere('KI-Stimme: ' + e.message);
+      schliesseTon();
+      if (mitlaufen) { kiPauseBis = Date.now() + 10 * 60 * 1000; }
+      else { el('e-meldung').textContent = 'Die KI-Stimme geht gerade nicht, du hörst die Handystimme.' + (e.status === 401 || e.status === 403 ? ' Stimmt der Deepgram-Schlüssel?' : ''); }
+      sprichMitHandy(liste.slice(i), wahl, mitlaufen); // den Rest spricht das Handy
+    }
+  }
+  function schliesseTon() {
+    if (tonanlage) { tonanlage.close().catch(function () {}); }
+    tonanlage = null;
+  }
+
+  // ----- Weg 2: Stimme des Handys -----
+  function sprichMitHandy(liste, wahl, mitlaufen) {
+    clearTimeout(wortUhr);
+    if (!sprecher) { allesHell(); return; }
+    const dieser = lauf;
+    const stimme = deutscheStimmen().find(function (v) { return v.voiceURI === wahl.stimme; });
+
+    saetze = liste.map(function (satz) {
       const s = new SpeechSynthesisUtterance(satz.text);
       let beginn = 0, meldetWoerter = false;
       s.lang = stimme ? stimme.lang : 'de-DE';
@@ -792,7 +880,7 @@
         beginn = Date.now();
         if (mitlaufen) {
           el('gesicht').classList.add('spricht');
-          schaetze(satz.von, satz.bis);
+          schaetze(satz.von, satz.bis, tempo, dieser);
         }
       };
       // Neuere Geräte melden jedes Wort genau. Auf Android 7 kommt das nicht, dort gilt die Schätzung.
@@ -804,11 +892,7 @@
       };
       s.onend = function () {
         if (dieser !== lauf) { return; }
-        clearTimeout(wortUhr);
-        if (mitlaufen) {
-          erhelle(satz.bis);
-          if (satz.bis === woerter.length - 1) { wortUhr = setTimeout(allesHell, 1200); bedient = Date.now(); } // fertig vorgelesen
-        }
+        if (mitlaufen) { satzFertig(satz); }
         const gemessen = (Date.now() - beginn) / gewicht(satz.text);
         if (beginn && satz.text.length > 20 && gemessen > 30 && gemessen < 200) {
           tempo = Math.round((tempo + gemessen) / 2);
@@ -825,20 +909,12 @@
     saetze.forEach(function (s) { sprecher.speak(s); });
     // Kommt gar kein Ton, darf der Text nicht dunkel bleiben.
     if (mitlaufen) { wortUhr = setTimeout(allesHell, 6000); }
-
-    function schaetze(nr, bis) {
-      clearTimeout(wortUhr);
-      if (dieser !== lauf) { return; }
-      erhelle(nr);
-      if (nr < bis) {
-        wortUhr = setTimeout(function () { schaetze(nr + 1, bis); }, gewicht(woerter[nr].textContent) * tempo);
-      }
-    }
   }
 
   function schweige() {
     lauf++;
     clearTimeout(wortUhr);
+    schliesseTon();
     if (sprecher) { sprecher.cancel(); }
     allesHell();
   }
@@ -1169,7 +1245,9 @@
   el('zu-einstellungen').onclick = function () { zeigeEinstellungen(true); };
   el('zurueck').onclick = function () { schweige(); zeigeEinstellungen(false); };
   el('stimme-testen').onclick = function () {
-    sprich('Hallo, ich bin dein Helfer. Was möchtest du heute wissen?', el('stimme').value);
+    el('e-meldung').textContent = '';
+    sprich('Hallo, ich bin dein Helfer. Was möchtest du heute wissen?',
+      { deepgramKey: el('deepgramKey').value.trim(), kiStimme: el('kiStimme').value, stimme: el('stimme').value });
   };
   el('speichern').onclick = function () {
     el('e-meldung').textContent = speichereEinstellungen() ? 'Gespeichert.' : 'Speichern hat nicht geklappt.';
@@ -1211,6 +1289,9 @@
       });
     if (einst.groqKey && einst.hoeren === 'groq') {
       tests.push({ name: 'Spracherkennung', los: async function () { await schreibeMit(stilleDatei(), 'test.wav'); return ''; } });
+    }
+    if (einst.deepgramKey && einst.kiStimme !== 'aus') {
+      tests.push({ name: 'KI-Stimme', los: async function () { await holeTon('Hallo.', einst); kiPauseBis = 0; return ''; } });
     }
     if (einst.ort) {
       tests.push({ name: 'Wetter', los: async function () { await holeWetter(); return ' Ort: ' + gefunden.name; } });

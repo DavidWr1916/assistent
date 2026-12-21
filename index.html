@@ -22,14 +22,17 @@
   #kopf { flex: none; display: flex; justify-content: space-between; }
   #kopf button { min-height: 44px; background: none; color: #b9c9d6; font: 16px sans-serif; }
   #frage { flex: none; margin: 0 0 8px; color: #b9c9d6; max-height: 3em; overflow: hidden; }
-  #platz { flex: 1; min-height: 0; overflow: hidden; }
-  #antwort { font-size: 30px; line-height: 42px; overflow: hidden; white-space: pre-line; overflow-wrap: break-word; }
+  #platz { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+  #platz.fest { overflow: hidden; }
+  #mehr { flex: none; height: 26px; font-size: 16px; line-height: 26px; text-align: center; color: #ffd24a; visibility: hidden; }
+  #antwort { font-size: 30px; line-height: 42px; white-space: pre-line; overflow-wrap: break-word; }
   #tasten > * { margin-top: 10px; }
   #sprechen { min-height: 120px; font-size: 30px; touch-action: manipulation; }
   #sprechen.hoert { background: #2fbf5b; animation: puls 1s ease-in-out infinite alternate; }
   #pegelrahmen { height: 16px; border-radius: 8px; background: #22384a; overflow: hidden; }
   #pegel { height: 100%; background: #2fbf5b; transform: scaleX(0); transform-origin: left; }
   #antwort { position: relative; }
+  #antwort.wandert { transition: transform .8s ease-in-out; will-change: transform; }
   #antwort.laeuft span { color: #8ba0b1; }
   #antwort.laeuft span.gesagt { color: #fff; }
   @keyframes puls { from { opacity: 1; } to { opacity: .65; } }
@@ -60,9 +63,9 @@
     <div id="kopf"><button id="zu-einstellungen">Einstellungen</button><button id="vollbild">Vollbild</button></div>
     <p id="frage"></p>
     <div id="platz"><div id="antwort" aria-live="polite"></div></div>
+    <div id="mehr">▼ Nach oben schieben, es geht weiter</div>
   </div>
   <div id="tasten">
-    <button id="weiter" class="zweit" hidden>Weiter</button>
     <button id="neu" class="zweit" hidden>Neue Frage</button>
     <div id="pegelrahmen" hidden><div id="pegel"></div></div>
     <button id="sprechen"></button>
@@ -681,7 +684,7 @@
   el('senden').onclick = sendeGeprueft;
   el('nochmal').onclick = function () { starteAufnahme(''); };
   el('weitersprechen').onclick = function () { starteAufnahme(geprueft); };
-  // Wer gerade tippt, zum Beispiel auf „Weiter“, bekommt wieder die volle Zeit.
+  // Wer gerade tippt oder den Text schiebt, bekommt wieder die volle Zeit.
   document.addEventListener('pointerdown', function () {
     if (zustand === 'pruefen') { setzeRest(wartezeit()); }
   });
@@ -715,11 +718,12 @@
     if (einst.vorlesen === 'an') { sprich(text, einst.stimme, true); }
   }
 
-  // Spricht Satz für Satz. Mit mitlaufen = true wird der Text im Takt der Stimme hell.
+  // Spricht Satz für Satz. Mit mitlaufen = true wird der Text im Takt der Stimme hell und wandert mit.
   let lauf = 0;          // zählt hoch, damit abgebrochene Sätze nichts mehr verändern
   let wortUhr = 0;
   let woerter = [];      // die <span> der angezeigten Antwort
-  let folgen = true;     // Seiten automatisch umblättern, bis jemand selbst blättert
+  let aktuell = 0;       // Nummer des gerade gesprochenen Wortes
+  let versatz = null;    // aktuelle Verschiebung des Textes in Pixeln
   let tempo = lade('assistent-tempo', 75); // Millisekunden pro Buchstabe, lernt bei jedem Satz dazu
 
   function sprich(text, stimmenName, mitlaufen) {
@@ -749,7 +753,10 @@
       s.onend = function () {
         if (dieser !== lauf) { return; }
         clearTimeout(wortUhr);
-        if (mitlaufen) { erhelle(satz.bis); }
+        if (mitlaufen) {
+          erhelle(satz.bis);
+          if (satz.bis === woerter.length - 1) { wortUhr = setTimeout(allesHell, 1200); } // fertig vorgelesen
+        }
         const gemessen = (Date.now() - beginn) / gewicht(satz.text);
         if (beginn && satz.text.length > 20 && gemessen > 30 && gemessen < 200) {
           tempo = Math.round((tempo + gemessen) / 2);
@@ -807,7 +814,6 @@
     const a = el('antwort');
     a.textContent = '';
     a.classList.add('laeuft');
-    folgen = true;
     woerter = [];
     text.split(/(\s+)/).forEach(function (t) {
       if (!t) { return; }
@@ -817,55 +823,95 @@
       a.appendChild(w);
       woerter.push(w);
     });
-    richteSeitenEin();
+    a.classList.add('wandert');
+    el('platz').classList.add('fest');
+    versatz = null;
+    aktuell = 0;
+    richteTextEin();
   }
 
-  // Alle Wörter bis zu dieser Nummer hell zeigen und bei Bedarf umblättern.
+  // Alle Wörter bis zu dieser Nummer hell zeigen und den Text mitwandern lassen.
   function erhelle(nr) {
     for (let i = nr; i >= 0 && woerter[i] && !woerter[i].className; i--) { woerter[i].className = 'gesagt'; }
-    const a = el('antwort'), w = woerter[nr];
-    if (!w || !folgen) { return; }
-    const oben = w.offsetTop;
-    if (oben < a.scrollTop || oben >= a.scrollTop + a.clientHeight) {
-      a.scrollTop = Math.floor(oben / a.clientHeight) * a.clientHeight;
-      beschrifteWeiter();
+    aktuell = nr;
+    wandere();
+  }
+  // Schiebt den Text so, dass die gesprochene Zeile immer auf derselben Höhe steht.
+  function wandere() {
+    const a = el('antwort'), w = woerter[aktuell];
+    if (!w || !a.classList.contains('wandert')) { return; }
+    const mitte = Math.floor(el('platz').clientHeight * 0.35);
+    const y = mitte - w.offsetTop;
+    if (y !== versatz) { // nur bei einer neuen Zeile, das schont das alte Handy
+      versatz = y;
+      a.style.transform = 'translateY(' + y + 'px)';
     }
   }
-  function allesHell() { el('antwort').classList.remove('laeuft'); }
 
-  // Scrollen ruckelt auf dem Handy. Lange Antworten werden deshalb seitenweise gezeigt.
-  const ZEILE = 42; // passt zur line-height von #antwort
+  // Bewegung beenden: Der ganze Text steht still und lässt sich mit dem Finger schieben.
+  function halteAn(vonOben) {
+    const a = el('antwort');
+    if (!a.classList.contains('wandert')) { return; }
+    a.classList.remove('wandert');
+    a.style.transform = '';
+    el('platz').classList.remove('fest');
+    el('platz').scrollTop = vonOben ? 0 : Math.max(0, -versatz);
+    zeigeMehr();
+  }
+  function allesHell() {
+    halteAn(true);
+    el('antwort').classList.remove('laeuft');
+  }
+  // Wer den Text beim Vorlesen anfasst, möchte selbst lesen. Die Stimme spricht weiter.
+  el('platz').addEventListener('pointerdown', function () { halteAn(false); });
+
   function zeigeAntwort(t) {
     el('antwort').textContent = t;
-    richteSeitenEin();
+    richteTextEin();
   }
-  function richteSeitenEin() {
-    const a = el('antwort');
+  function richteTextEin() {
+    const p = el('platz');
     if (el('chat').hidden) { return; }
-    el('weiter').hidden = true;
-    a.style.height = 'auto';
-    const passt = a.scrollHeight <= el('platz').clientHeight;
-    el('weiter').hidden = passt;
-    if (!passt) {
-      // Nur ganze Zeilen zeigen, damit unten nichts abgeschnitten ist.
-      a.style.height = Math.max(1, Math.floor(el('platz').clientHeight / ZEILE)) * ZEILE + 'px';
-    }
     // Beim Sprechen das Ende zeigen, damit die neuesten Wörter sichtbar sind.
-    a.scrollTop = zustand === 'start' || zustand === 'hoeren' || zustand === 'moment' ? a.scrollHeight : 0;
-    beschrifteWeiter();
+    p.scrollTop = zustand === 'start' || zustand === 'hoeren' || zustand === 'moment' ? p.scrollHeight : 0;
+    wandere();
+    zeigeMehr();
   }
-  function amEnde() {
-    const a = el('antwort');
-    return a.scrollTop + a.clientHeight >= a.scrollHeight - 2;
+  // Kleiner Hinweis, solange unter dem sichtbaren Text noch etwas kommt.
+  function zeigeMehr() {
+    const p = el('platz');
+    const mehr = !p.classList.contains('fest') && p.scrollTop + p.clientHeight < p.scrollHeight - 8;
+    el('mehr').style.visibility = mehr ? 'visible' : 'hidden';
   }
-  function beschrifteWeiter() { el('weiter').textContent = amEnde() ? 'Von vorn' : 'Weiter'; }
-  el('weiter').onclick = function () {
-    folgen = false;
-    const a = el('antwort');
-    a.scrollTop = amEnde() ? 0 : a.scrollTop + a.clientHeight;
-    beschrifteWeiter();
-  };
-  window.addEventListener('resize', richteSeitenEin);
+  el('platz').addEventListener('scroll', zeigeMehr, { passive: true });
+  // Nicht nach oben springen: Chrome ändert die Größe auch, wenn es beim Schieben seine Leiste ausblendet.
+  window.addEventListener('resize', function () { wandere(); zeigeMehr(); });
+
+  // ---------- Bildschirm anlassen ----------
+  let wachsperre = null, wachFehler = false;
+
+  async function bleibWach() {
+    if (wachsperre || !navigator.wakeLock || document.hidden) { return; }
+    wachsperre = {}; // verhindert doppelte Anfragen, solange die Antwort aussteht
+    try {
+      const sperre = wachsperre = await navigator.wakeLock.request('screen');
+      wachFehler = false;
+      // Android gibt die Sperre von selbst frei, zum Beispiel beim Wechsel in eine andere App.
+      sperre.addEventListener('release', function () {
+        wachsperre = null;
+        setTimeout(bleibWach, 1000);
+      });
+    } catch (e) {
+      wachsperre = null;
+      if (!wachFehler) { protokolliere('Bildschirm anlassen: ' + e.name + ' ' + e.message); }
+      wachFehler = true;
+    }
+  }
+  document.addEventListener('visibilitychange', bleibWach);
+  document.addEventListener('pointerdown', bleibWach);
+  setInterval(bleibWach, 20000); // falls die Sperre einmal abgelehnt wurde
+  if (!navigator.wakeLock) { protokolliere('Bildschirm anlassen: nicht möglich in diesem Browser'); }
+  bleibWach();
 
   // ---------- Einstellungsbildschirm ----------
   function zeigeEinstellungen(an) {
@@ -873,7 +919,7 @@
     el('chat').hidden = an;
     window.scrollTo(0, 0);
     if (an) { schweige(); fuelleFelder(); zeigeProtokoll(); el('e-meldung').textContent = ''; }
-    else { richteSeitenEin(); }
+    else { richteTextEin(); }
   }
   el('zu-einstellungen').onclick = function () { zeigeEinstellungen(true); };
   el('zurueck').onclick = function () { schweige(); zeigeEinstellungen(false); };

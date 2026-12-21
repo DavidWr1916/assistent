@@ -63,7 +63,10 @@
   <label>Groq-Ersatzmodell<input id="groqErsatz" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
   <label>Gemini-Schlüssel (freiwillig)<input id="geminiKey" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
   <label>Gemini-Modell<input id="geminiModell" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+  <label>Automatisch senden nach<select id="pruefzeit"><option value="5">5 Sekunden</option><option value="8">8 Sekunden</option><option value="10">10 Sekunden</option><option value="15">15 Sekunden</option><option value="20">20 Sekunden</option></select></label>
   <label>Antworten vorlesen<select id="vorlesen"><option value="an">an</option><option value="aus">aus</option></select></label>
+  <label>Stimme<select id="stimme"></select></label>
+  <button id="stimme-testen" class="zweit">Stimme anhören</button>
   <label>Anweisung an die KI<textarea id="anweisung" rows="12"></textarea></label>
   <button id="speichern">Speichern</button>
   <button id="testen" class="zweit">Speichern und Verbindung testen</button>
@@ -87,7 +90,9 @@
     groqErsatz: 'openai/gpt-oss-20b',
     geminiKey: '',
     geminiModell: 'gemini-3.5-flash-lite',
+    pruefzeit: '10',
     vorlesen: 'an',
+    stimme: '',
     anweisung: 'Du bist ein freundlicher Helfer für einen älteren Herrn, der dich per Sprache fragt, meist zu Computer, Handy und Technik. Antworte immer auf Deutsch und duze ihn. Antworte in höchstens drei kurzen Sätzen, mit einfachen Worten, ohne Fachbegriffe, ohne Aufzählungen und ohne Formatierung. Wenn die Frage unklar ist, stelle genau eine kurze Rückfrage, statt zu raten. Bei Anleitungen nenne nur den nächsten Schritt und frage, ob du weitermachen sollst. Wenn es um Passwörter, Geld, Bankdaten oder unerwartete Anrufe und Nachrichten von angeblichen Firmen geht, rate zur Vorsicht und empfiehl ihm, vorher seinen Sohn zu fragen.'
   };
   const FELDER = Object.keys(STANDARD);
@@ -113,6 +118,7 @@
     return sichere('assistent-einstellungen', abweichend);
   }
   function fuelleFelder() {
+    fuelleStimmen(einst.stimme);
     FELDER.forEach(function (f) { el(f).value = einst[f]; });
   }
 
@@ -301,31 +307,52 @@
       ruhe('Ich kann hier leider nicht zuhören.');
       return;
     }
-    const r = new Erkennung();
-    const a = aufnahme = { r: r, bereit: false, losgelassen: false, text: '', fehler: '', uhr: 0, abschluss: abschluss };
-    r.lang = 'de-DE';
-    r.interimResults = true;
-    r.continuous = false;
+    const a = aufnahme = { r: null, bereit: false, losgelassen: false, text: '', fehler: '', uhr: 0, abschluss: abschluss };
+    let neustarts = 0;
 
     // Das alte Handy braucht einige Sekunden, bis es wirklich zuhört. Erst dann „Jetzt sprechen“ zeigen.
     function bereit() {
       if (a !== aufnahme || a.bereit || a.losgelassen) { return; }
       a.bereit = true;
       if (navigator.vibrate) { navigator.vibrate(80); }
-      wechsle('hoeren', '', 'Ich höre dir zu.');
+      wechsle('hoeren', '', a.text || 'Ich höre dir zu.');
     }
-    r.onaudiostart = bereit;
-    r.onspeechstart = bereit;
-    r.onresult = function (e) {
-      if (a !== aufnahme) { return; }
-      bereit();
-      let t = '';
-      for (let i = 0; i < e.results.length; i++) { t += e.results[i][0].transcript; }
-      a.text = t.trim();
-      if (a.text) { zeigeAntwort(a.text); }
-    };
-    r.onerror = function (e) { a.fehler = a.fehler || e.error; };
-    r.onend = abschluss;
+
+    function hoere() {
+      const r = a.r = new Erkennung();
+      const vorher = a.text; // schon Erkanntes aus der Zeit vor einer Denkpause
+      r.lang = 'de-DE';
+      r.interimResults = true;
+      r.continuous = true; // hört bei kurzen Pausen weiter zu
+      r.onaudiostart = bereit;
+      r.onspeechstart = bereit;
+      r.onresult = function (e) {
+        if (a !== aufnahme) { return; }
+        bereit();
+        const t = fuegeZusammen(e.results);
+        if (t) {
+          a.text = (vorher + ' ' + t).trim();
+          zeigeAntwort(a.text);
+        }
+      };
+      r.onerror = function (e) { a.fehler = e.error; };
+      r.onend = function () {
+        if (a !== aufnahme) { return; }
+        // Die Taste ist noch gedrückt, die Erkennung hat nur wegen der Stille aufgehört: weiter zuhören.
+        const nurStille = !a.fehler || a.fehler === 'no-speech';
+        if (a.losgelassen || !nurStille || neustarts >= 10) { abschluss(); return; }
+        neustarts++;
+        a.fehler = '';
+        a.bereit = false;
+        a.r = null;
+        wechsle('start', '', a.text || 'Gleich höre ich dir zu …');
+        setTimeout(function () {
+          if (a !== aufnahme || a.losgelassen) { return; }
+          hoere();
+        }, 150);
+      };
+      try { r.start(); } catch (e) { a.fehler = e.name; abschluss(); }
+    }
 
     function abschluss() {
       if (a !== aufnahme) { return; }
@@ -345,13 +372,32 @@
     }
 
     wechsle('start', '', 'Gleich höre ich dir zu …');
-    try { r.start(); } catch (e) { a.fehler = e.name; abschluss(); }
+    hoere();
+  }
+
+  // Chrome auf Android meldet denselben Satz oft mehrfach und jedes Mal etwas länger
+  // („wie“, „wie wird“, „wie wird das“). Dann zählt nur die längste Fassung.
+  function fuegeZusammen(ergebnisse) {
+    const teile = [];
+    for (let i = 0; i < ergebnisse.length; i++) {
+      const t = ergebnisse[i][0].transcript.trim();
+      if (!t) { continue; }
+      const klein = t.toLowerCase();
+      if (teile.length && klein.indexOf(teile.join(' ').toLowerCase()) === 0) {
+        teile.length = 0;
+      } else if (teile.length && klein.indexOf(teile[teile.length - 1].toLowerCase()) === 0) {
+        teile.pop();
+      }
+      teile.push(t);
+    }
+    return teile.join(' ');
   }
 
   function beendeAufnahme() {
     const a = aufnahme;
     if (!a || a.losgelassen) { return; }
     a.losgelassen = true;
+    if (!a.r) { a.abschluss(); return; } // gerade zwischen zwei Anläufen, es läuft nichts
     wechsle('moment', '', a.text || 'Einen Moment …');
     if (a.bereit) {
       // Kurz nachlaufen lassen, damit das letzte Wort nicht abgeschnitten wird.
@@ -379,13 +425,13 @@
   taste.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 
   // ---------- Prüfen ----------
-  const WARTEN = 15; // Sekunden bis zum automatischen Senden
+  function wartezeit() { return parseInt(einst.pruefzeit, 10) || 10; } // Sekunden bis zum automatischen Senden
   let geprueft = '', rest = 0, zaehler = 0;
 
   function pruefe(text) {
     geprueft = text.charAt(0).toUpperCase() + text.slice(1);
     wechsle('pruefen', 'Habe ich dich richtig verstanden?', geprueft);
-    setzeRest(WARTEN);
+    setzeRest(wartezeit());
     clearInterval(zaehler);
     zaehler = setInterval(function () {
       setzeRest(rest - 1);
@@ -407,21 +453,44 @@
   };
   // Wer gerade tippt, zum Beispiel auf „Weiter“, bekommt wieder die volle Zeit.
   document.addEventListener('pointerdown', function () {
-    if (zustand === 'pruefen') { setzeRest(WARTEN); }
+    if (zustand === 'pruefen') { setzeRest(wartezeit()); }
   });
 
   // ---------- Vorlesen ----------
   const sprecher = window.speechSynthesis;
   let satz = null; // global halten, sonst kann Chrome das Objekt vorzeitig wegräumen
-  if (sprecher) { sprecher.getVoices(); } // stößt das Laden der Stimmen an
+  if (sprecher) {
+    sprecher.getVoices(); // stößt das Laden der Stimmen an
+    sprecher.onvoiceschanged = function () {
+      if (!el('einstellungen').hidden) { fuelleStimmen(el('stimme').value); }
+    };
+  }
+
+  function deutscheStimmen() {
+    return sprecher ? sprecher.getVoices().filter(function (v) { return /^de([-_]|$)/i.test(v.lang); }) : [];
+  }
+  function fuelleStimmen(auswahl) {
+    const liste = el('stimme');
+    liste.textContent = '';
+    liste.add(new Option('Standard des Handys', ''));
+    deutscheStimmen().forEach(function (v) { liste.add(new Option(v.name, v.voiceURI)); });
+    liste.value = auswahl;
+    if (liste.selectedIndex < 0) { // gespeicherte Stimme ist (noch) nicht geladen
+      liste.add(new Option(auswahl + ' (nicht gefunden)', auswahl));
+      liste.value = auswahl;
+    }
+  }
 
   function liesVor(text) {
-    if (!sprecher || einst.vorlesen !== 'an') { return; }
+    if (einst.vorlesen === 'an') { sprich(text, einst.stimme); }
+  }
+  function sprich(text, stimmenName) {
+    if (!sprecher) { return; }
     schweige();
     const s = satz = new SpeechSynthesisUtterance(text);
     s.lang = 'de-DE';
-    const stimme = sprecher.getVoices().find(function (v) { return /^de([-_]|$)/i.test(v.lang); });
-    if (stimme) { s.voice = stimme; }
+    const stimme = deutscheStimmen().find(function (v) { return v.voiceURI === stimmenName; });
+    if (stimme) { s.voice = stimme; s.lang = stimme.lang; }
     s.onerror = function (e) {
       if (e.error !== 'interrupted' && e.error !== 'canceled') { protokolliere('Vorlesen: ' + e.error); }
     };
@@ -471,7 +540,10 @@
     else { richteSeitenEin(); }
   }
   el('zu-einstellungen').onclick = function () { zeigeEinstellungen(true); };
-  el('zurueck').onclick = function () { zeigeEinstellungen(false); };
+  el('zurueck').onclick = function () { schweige(); zeigeEinstellungen(false); };
+  el('stimme-testen').onclick = function () {
+    sprich('Hallo, ich bin dein Helfer. Was möchtest du heute wissen?', el('stimme').value);
+  };
   el('speichern').onclick = function () {
     el('e-meldung').textContent = speichereEinstellungen() ? 'Gespeichert.' : 'Speichern hat nicht geklappt.';
   };

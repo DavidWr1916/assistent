@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<meta name="robots" content="noindex">
+<!-- Die Seite darf nur mit den beiden KI-Anbietern sprechen. Das schützt die gespeicherten Schlüssel. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://api.groq.com https://generativelanguage.googleapis.com">
+<title>Assistent</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font: 20px/1.4 sans-serif; background: #10202e; color: #fff; }
+  button { min-height: 80px; border: 0; border-radius: 14px; padding: 0 16px; background: #ffd24a; color: #111; font: bold 26px sans-serif; }
+  button:disabled { background: #6d7883; }
+  .zweit { background: #dbe5ee; }
+  [hidden] { display: none !important; }
+
+  #chat { height: 100%; display: flex; flex-direction: column; padding: 12px; }
+  #kopf { text-align: right; flex: none; }
+  #zu-einstellungen { min-height: 44px; background: none; color: #b9c9d6; font: 16px sans-serif; }
+  #frage { flex: none; margin: 0 0 8px; color: #b9c9d6; max-height: 3em; overflow: hidden; }
+  #platz { flex: 1; min-height: 0; overflow: hidden; }
+  #antwort { font-size: 30px; line-height: 42px; overflow: hidden; white-space: pre-line; overflow-wrap: break-word; }
+  #weiter { flex: none; margin-top: 10px; }
+  #eingabe { flex: none; margin-top: 10px; }
+  #text { display: block; width: 100%; height: 84px; margin-bottom: 10px; padding: 10px; border: 0; border-radius: 14px; font: 26px/1.2 sans-serif; resize: none; }
+  #senden { width: 100%; }
+
+  #einstellungen { padding: 16px; background: #f2f2f2; color: #111; min-height: 100%; }
+  #einstellungen label { display: block; margin-top: 14px; font-weight: bold; }
+  #einstellungen input, #einstellungen textarea { display: block; width: 100%; margin-top: 4px; padding: 8px; font: 18px sans-serif; }
+  #einstellungen input { height: 52px; }
+  #einstellungen button { width: 100%; margin-top: 14px; font-size: 22px; }
+  #e-meldung { font-weight: bold; min-height: 1.4em; margin: 12px 0 0; white-space: pre-line; }
+  #protokoll { white-space: pre-wrap; overflow-wrap: break-word; font: 14px/1.4 monospace; background: #fff; padding: 8px; }
+</style>
+</head>
+<body>
+
+<div id="chat">
+  <div id="kopf"><button id="zu-einstellungen">Einstellungen</button></div>
+  <p id="frage"></p>
+  <div id="platz"><div id="antwort" aria-live="polite">Hallo! Was möchtest du wissen?</div></div>
+  <button id="weiter" class="zweit" hidden>Weiter</button>
+  <form id="eingabe">
+    <textarea id="text" aria-label="Deine Frage" placeholder="Deine Frage" enterkeyhint="send"></textarea>
+    <button id="senden" type="submit">Senden</button>
+  </form>
+</div>
+
+<div id="einstellungen" hidden>
+  <h1>Einstellungen</h1>
+  <p>Die Schlüssel werden nur auf diesem Gerät gespeichert.</p>
+  <label>Groq-Schlüssel<input id="groqKey" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+  <label>Groq-Modell<input id="groqModell" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+  <label>Groq-Ersatzmodell<input id="groqErsatz" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+  <label>Gemini-Schlüssel (freiwillig)<input id="geminiKey" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+  <label>Gemini-Modell<input id="geminiModell" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+  <label>Anweisung an die KI<textarea id="anweisung" rows="12"></textarea></label>
+  <button id="speichern">Speichern</button>
+  <button id="testen" class="zweit">Speichern und Verbindung testen</button>
+  <p id="e-meldung" aria-live="polite"></p>
+  <button id="zurueck" class="zweit">Zurück</button>
+  <h2>Fehlerprotokoll</h2>
+  <div id="protokoll"></div>
+  <button id="protokoll-leeren" class="zweit">Protokoll leeren</button>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  const el = function (id) { return document.getElementById(id); };
+
+  // ---------- Einstellungen ----------
+  const STANDARD = {
+    groqKey: '',
+    groqModell: 'openai/gpt-oss-120b',
+    groqErsatz: 'openai/gpt-oss-20b',
+    geminiKey: '',
+    geminiModell: 'gemini-3.5-flash-lite',
+    anweisung: 'Du bist ein freundlicher Helfer für einen älteren Herrn, der dich per Sprache fragt, meist zu Computer, Handy und Technik. Antworte immer auf Deutsch und duze ihn. Antworte in höchstens drei kurzen Sätzen, mit einfachen Worten, ohne Fachbegriffe, ohne Aufzählungen und ohne Formatierung. Wenn die Frage unklar ist, stelle genau eine kurze Rückfrage, statt zu raten. Bei Anleitungen nenne nur den nächsten Schritt und frage, ob du weitermachen sollst. Wenn es um Passwörter, Geld, Bankdaten oder unerwartete Anrufe und Nachrichten von angeblichen Firmen geht, rate zur Vorsicht und empfiehl ihm, vorher seinen Sohn zu fragen.'
+  };
+  const FELDER = Object.keys(STANDARD);
+
+  function lade(name, ersatz) {
+    try { return JSON.parse(localStorage.getItem(name)) || ersatz; } catch (e) { return ersatz; }
+  }
+  function sichere(name, wert) {
+    try { localStorage.setItem(name, JSON.stringify(wert)); return true; } catch (e) { return false; }
+  }
+
+  let einst = Object.assign({}, STANDARD, lade('assistent-einstellungen', {}));
+
+  // Nur Abweichungen speichern, damit neue Startwerte aus Updates auch ankommen.
+  function speichereEinstellungen() {
+    const abweichend = {};
+    FELDER.forEach(function (f) {
+      const wert = el(f).value.trim();
+      if (wert && wert !== STANDARD[f]) { abweichend[f] = wert; }
+    });
+    einst = Object.assign({}, STANDARD, abweichend);
+    fuelleFelder();
+    return sichere('assistent-einstellungen', abweichend);
+  }
+  function fuelleFelder() {
+    FELDER.forEach(function (f) { el(f).value = einst[f]; });
+  }
+
+  // ---------- Fehlerprotokoll ----------
+  function protokolliere(t) {
+    const liste = lade('assistent-protokoll', []);
+    liste.unshift(new Date().toLocaleString('de-DE') + '  ' + t);
+    sichere('assistent-protokoll', liste.slice(0, 30));
+  }
+  function zeigeProtokoll() {
+    el('protokoll').textContent = lade('assistent-protokoll', []).join('\n\n') || 'Keine Fehler.';
+  }
+
+  // ---------- KI-Anbieter ----------
+  const ZEITLIMIT = 20000;
+
+  async function hole(url, kopf, inhalt) {
+    const stopp = new AbortController();
+    const uhr = setTimeout(function () { stopp.abort(); }, ZEITLIMIT);
+    try {
+      const antwort = await fetch(url, {
+        method: 'POST',
+        headers: Object.assign({ 'Content-Type': 'application/json' }, kopf),
+        body: JSON.stringify(inhalt),
+        signal: stopp.signal
+      });
+      const roh = await antwort.text();
+      if (!antwort.ok) {
+        const fehler = new Error('Code ' + antwort.status + ': ' + roh.slice(0, 300));
+        fehler.status = antwort.status;
+        throw fehler;
+      }
+      return JSON.parse(roh);
+    } catch (e) {
+      if (e.name === 'AbortError') { throw new Error('Keine Antwort nach ' + ZEITLIMIT / 1000 + ' Sekunden'); }
+      throw e;
+    } finally {
+      clearTimeout(uhr);
+    }
+  }
+
+  // verlauf: Liste aus { rolle: 'user' | 'assistant', text }
+  async function frageGroq(modell, verlauf) {
+    const inhalt = {
+      model: modell,
+      max_completion_tokens: 1500,
+      messages: [{ role: 'system', content: einst.anweisung }].concat(verlauf.map(function (v) {
+        return { role: v.rolle, content: v.text };
+      }))
+    };
+    // Diese Modelle denken vor der Antwort nach. Kurz reicht hier und spart Zeit und Kontingent.
+    if (modell.indexOf('openai/gpt-oss') === 0) { inhalt.reasoning_effort = 'low'; }
+    const d = await hole('https://api.groq.com/openai/v1/chat/completions',
+      { Authorization: 'Bearer ' + einst.groqKey }, inhalt);
+    return d.choices[0].message.content;
+  }
+
+  async function frageGemini(modell, verlauf) {
+    const d = await hole('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modell) + ':generateContent',
+      { 'x-goog-api-key': einst.geminiKey },
+      {
+        systemInstruction: { parts: [{ text: einst.anweisung }] },
+        generationConfig: { maxOutputTokens: 1500 },
+        contents: verlauf.map(function (v) {
+          return { role: v.rolle === 'user' ? 'user' : 'model', parts: [{ text: v.text }] };
+        })
+      });
+    return d.candidates[0].content.parts
+      .filter(function (p) { return !p.thought; })
+      .map(function (p) { return p.text || ''; }).join('');
+  }
+
+  // Reihenfolge: Groq, zweites Groq-Modell, Gemini. Ohne Schlüssel wird ein Anbieter übersprungen.
+  function wege() {
+    const liste = [];
+    if (einst.groqKey) {
+      liste.push({ name: 'Groq ' + einst.groqModell, frage: frageGroq, modell: einst.groqModell });
+      if (einst.groqErsatz !== einst.groqModell) {
+        liste.push({ name: 'Groq ' + einst.groqErsatz, frage: frageGroq, modell: einst.groqErsatz });
+      }
+    }
+    if (einst.geminiKey) {
+      liste.push({ name: 'Gemini ' + einst.geminiModell, frage: frageGemini, modell: einst.geminiModell });
+    }
+    return liste;
+  }
+
+  async function versuche(weg, verlauf) {
+    const t = saeubere(await weg.frage(weg.modell, verlauf) || '');
+    if (!t) { throw new Error('Leere Antwort'); }
+    return t;
+  }
+
+  async function frageKI(verlauf) {
+    const liste = wege();
+    if (!liste.length) { throw new Error('kein-schluessel'); }
+    let nurLimit = true;
+    for (const weg of liste) {
+      try {
+        return await versuche(weg, verlauf);
+      } catch (e) {
+        if (e.status !== 429) { nurLimit = false; }
+        protokolliere(weg.name + ': ' + e.message);
+      }
+    }
+    throw new Error(nurLimit ? 'limit' : 'nicht-erreichbar');
+  }
+
+  // Entfernt Formatierungszeichen, die manche Modelle trotz Anweisung schicken.
+  function saeubere(t) {
+    return t
+      .replace(/```[a-z]*\n?/gi, '')
+      .replace(/`/g, '')
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/^\s*#{1,6}\s+/gm, '')
+      .replace(/^\s*[-*•]\s+/gm, '')
+      .replace(/\*\*|__/g, '')
+      .replace(/\*(\S[^*\n]*)\*/g, '$1')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+
+  // ---------- Chat ----------
+  const MELDUNG = {
+    'kein-schluessel': 'Ich bin noch nicht fertig eingerichtet.',
+    'limit': 'Ich brauche eine Pause. Frag mich bitte später nochmal.',
+    'nicht-erreichbar': 'Ich bin gerade nicht erreichbar, bitte später nochmal.'
+  };
+  const MERKEN = 8;                    // so viele Fragen und Antworten zusammen werden mitgeschickt
+  const VERGESSEN = 10 * 60 * 1000;    // danach beginnt ein neues Gespräch
+  let verlauf = [], zuletzt = 0, beschaeftigt = false;
+
+  async function sende() {
+    const frage = el('text').value.trim();
+    if (!frage || beschaeftigt) { return; }
+    if (Date.now() - zuletzt > VERGESSEN) { verlauf = []; }
+    beschaeftigt = true;
+    el('senden').disabled = true;
+    el('text').value = '';
+    el('text').blur(); // schließt die Bildschirmtastatur, damit Platz für die Antwort ist
+    el('frage').textContent = frage;
+    zeigeAntwort('Ich überlege …');
+
+    const neu = verlauf.concat({ rolle: 'user', text: frage });
+    try {
+      const antwort = await frageKI(neu);
+      verlauf = neu.concat({ rolle: 'assistant', text: antwort }).slice(-MERKEN);
+      zeigeAntwort(antwort);
+    } catch (e) {
+      if (!MELDUNG[e.message]) { protokolliere('Unerwartet: ' + e.message); }
+      zeigeAntwort(MELDUNG[e.message] || MELDUNG['nicht-erreichbar']);
+      el('text').value = el('text').value || frage; // nichts muss neu getippt werden
+    }
+    zuletzt = Date.now();
+    beschaeftigt = false;
+    el('senden').disabled = false;
+  }
+
+  // Scrollen ruckelt auf dem Handy. Lange Antworten werden deshalb seitenweise gezeigt.
+  const ZEILE = 42; // passt zur line-height von #antwort
+  function zeigeAntwort(t) {
+    el('antwort').textContent = t;
+    richteSeitenEin();
+  }
+  function richteSeitenEin() {
+    const a = el('antwort');
+    if (el('chat').hidden) { return; }
+    el('weiter').hidden = true;
+    a.style.height = 'auto';
+    const passt = a.scrollHeight <= el('platz').clientHeight;
+    el('weiter').hidden = passt;
+    if (!passt) {
+      // Nur ganze Zeilen zeigen, damit unten nichts abgeschnitten ist.
+      a.style.height = Math.max(1, Math.floor(el('platz').clientHeight / ZEILE)) * ZEILE + 'px';
+    }
+    a.scrollTop = 0;
+    beschrifteWeiter();
+  }
+  function amEnde() {
+    const a = el('antwort');
+    return a.scrollTop + a.clientHeight >= a.scrollHeight - 2;
+  }
+  function beschrifteWeiter() { el('weiter').textContent = amEnde() ? 'Von vorn' : 'Weiter'; }
+  el('weiter').onclick = function () {
+    const a = el('antwort');
+    a.scrollTop = amEnde() ? 0 : a.scrollTop + a.clientHeight;
+    beschrifteWeiter();
+  };
+  window.addEventListener('resize', richteSeitenEin);
+
+  el('eingabe').onsubmit = function (e) { e.preventDefault(); sende(); };
+  el('text').onkeydown = function (e) {
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); sende(); }
+  };
+
+  // ---------- Einstellungsbildschirm ----------
+  function zeigeEinstellungen(an) {
+    el('einstellungen').hidden = !an;
+    el('chat').hidden = an;
+    window.scrollTo(0, 0);
+    if (an) { fuelleFelder(); zeigeProtokoll(); el('e-meldung').textContent = ''; }
+    else { richteSeitenEin(); }
+  }
+  el('zu-einstellungen').onclick = function () { zeigeEinstellungen(true); };
+  el('zurueck').onclick = function () { zeigeEinstellungen(false); };
+  el('speichern').onclick = function () {
+    el('e-meldung').textContent = speichereEinstellungen() ? 'Gespeichert.' : 'Speichern hat nicht geklappt.';
+  };
+  el('protokoll-leeren').onclick = function () { sichere('assistent-protokoll', []); zeigeProtokoll(); };
+
+  el('testen').onclick = async function () {
+    if (!speichereEinstellungen()) { el('e-meldung').textContent = 'Speichern hat nicht geklappt.'; return; }
+    const liste = wege();
+    if (!liste.length) { el('e-meldung').textContent = 'Bitte zuerst einen Schlüssel eintragen.'; return; }
+    el('testen').disabled = true;
+    const zeilen = [];
+    for (const weg of liste) {
+      el('e-meldung').textContent = zeilen.concat('Teste ' + weg.name + ' …').join('\n');
+      try {
+        await versuche(weg, [{ rolle: 'user', text: 'Sag kurz Hallo.' }]);
+        zeilen.push('✔ ' + weg.name + ' funktioniert.');
+      } catch (e) {
+        protokolliere('Test ' + weg.name + ': ' + e.message);
+        zeilen.push('✘ ' + weg.name + ' geht nicht.' +
+          (e.status === 401 || e.status === 403 ? ' Stimmt der Schlüssel?' : ' Mehr steht im Protokoll.'));
+      }
+    }
+    el('e-meldung').textContent = zeilen.join('\n');
+    zeigeProtokoll();
+    el('testen').disabled = false;
+  };
+})();
+</script>
+</body>
+</html>

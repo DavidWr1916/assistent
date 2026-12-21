@@ -37,7 +37,7 @@
   #einstellungen input, #einstellungen select { height: 52px; }
   #einstellungen button { width: 100%; margin-top: 14px; font-size: 22px; }
   #e-meldung { font-weight: bold; min-height: 1.4em; margin: 12px 0 0; white-space: pre-line; }
-  #protokoll { white-space: pre-wrap; overflow-wrap: break-word; font: 14px/1.4 monospace; background: #fff; padding: 8px; }
+  #protokoll, #ablaeufe { white-space: pre-wrap; overflow-wrap: break-word; font: 14px/1.4 monospace; background: #fff; padding: 8px; }
 </style>
 </head>
 <body>
@@ -75,6 +75,9 @@
   <h2>Fehlerprotokoll</h2>
   <div id="protokoll"></div>
   <button id="protokoll-leeren" class="zweit">Protokoll leeren</button>
+  <h2>Letzte Aufnahmen</h2>
+  <p>Sekunden und Ereignisse, ohne das Gesagte.</p>
+  <div id="ablaeufe"></div>
 </div>
 
 <script>
@@ -130,6 +133,7 @@
   }
   function zeigeProtokoll() {
     el('protokoll').textContent = lade('assistent-protokoll', []).join('\n\n') || 'Keine Fehler.';
+    el('ablaeufe').textContent = ablaeufe.map(function (a) { return a.join(' | '); }).join('\n\n') || 'Noch keine.';
   }
 
   // ---------- KI-Anbieter ----------
@@ -298,6 +302,7 @@
   const Erkennung = window.SpeechRecognition || window.webkitSpeechRecognition;
   const NICHT_VERSTANDEN = 'Ich habe dich nicht verstanden, versuch es bitte nochmal.';
   let aufnahme = null;
+  const ablaeufe = []; // die letzten Aufnahmen, sichtbar in den Einstellungen
 
   function starteAufnahme() {
     if (aufnahme || (zustand !== 'ruhe' && zustand !== 'antwort')) { return; }
@@ -307,8 +312,16 @@
       ruhe('Ich kann hier leider nicht zuhören.');
       return;
     }
-    const a = aufnahme = { r: null, bereit: false, losgelassen: false, text: '', fehler: '', uhr: 0, abschluss: abschluss };
+    const a = aufnahme = { r: null, bereit: false, losgelassen: false, gehoert: false, text: '', fehler: '', uhr: 0, abschluss: abschluss, merke: merke };
     let neustarts = 0;
+
+    // Ablauf für die Fehlersuche mitschreiben: nur Zeitpunkte und Textlängen, nie das Gesagte.
+    const beginn = Date.now(), ablauf = [];
+    ablaeufe.unshift(ablauf);
+    ablaeufe.length = Math.min(ablaeufe.length, 5);
+    function merke(was) {
+      if (ablauf.length < 40) { ablauf.push(((Date.now() - beginn) / 1000).toFixed(1) + ' ' + was); }
+    }
 
     // Das alte Handy braucht einige Sekunden, bis es wirklich zuhört. Erst dann „Jetzt sprechen“ zeigen.
     function bereit() {
@@ -323,21 +336,24 @@
       const vorher = a.text; // schon Erkanntes aus der Zeit vor einer Denkpause
       r.lang = 'de-DE';
       r.interimResults = true;
-      r.continuous = true; // hört bei kurzen Pausen weiter zu
-      r.onaudiostart = bereit;
-      r.onspeechstart = bereit;
+      r.continuous = false; // der Dauerbetrieb ist auf Android unzuverlässig, Pausen fängt der Neustart unten ab
+      a.gehoert = false;
+      r.onaudiostart = r.onspeechstart = function () { if (a.r === r) { merke('bereit'); bereit(); } };
       r.onresult = function (e) {
-        if (a !== aufnahme) { return; }
+        if (a !== aufnahme || a.r !== r) { return; }
         bereit();
         const t = fuegeZusammen(e.results);
         if (t) {
+          a.gehoert = true;
+          merke('Text ' + t.length);
           a.text = (vorher + ' ' + t).trim();
           zeigeAntwort(a.text);
         }
       };
-      r.onerror = function (e) { a.fehler = e.error; };
+      r.onerror = function (e) { if (a.r === r) { a.fehler = e.error; merke('Fehler ' + e.error); } };
       r.onend = function () {
-        if (a !== aufnahme) { return; }
+        if (a !== aufnahme || a.r !== r) { return; }
+        merke('Ende');
         // Die Taste ist noch gedrückt, die Erkennung hat nur wegen der Stille aufgehört: weiter zuhören.
         const nurStille = !a.fehler || a.fehler === 'no-speech';
         if (a.losgelassen || !nurStille || neustarts >= 10) { abschluss(); return; }
@@ -349,8 +365,9 @@
         setTimeout(function () {
           if (a !== aufnahme || a.losgelassen) { return; }
           hoere();
-        }, 150);
+        }, 300);
       };
+      merke('Start');
       try { r.start(); } catch (e) { a.fehler = e.name; abschluss(); }
     }
 
@@ -397,7 +414,14 @@
     const a = aufnahme;
     if (!a || a.losgelassen) { return; }
     a.losgelassen = true;
+    a.merke('losgelassen');
     if (!a.r) { a.abschluss(); return; } // gerade zwischen zwei Anläufen, es läuft nichts
+    if (a.text && !a.bereit) { // Satz ist schon da, nur der Neustart lief noch: nicht warten
+      const r = a.r;
+      a.abschluss();
+      try { r.abort(); } catch (e) {}
+      return;
+    }
     wechsle('moment', '', a.text || 'Einen Moment …');
     if (a.bereit) {
       // Kurz nachlaufen lassen, damit das letzte Wort nicht abgeschnitten wird.
@@ -410,7 +434,7 @@
       if (a.bereit) { a.fehler = a.fehler || 'keine Rückmeldung'; }
       try { a.r.abort(); } catch (e) {}
       a.abschluss();
-    }, a.bereit ? 10000 : 3000);
+    }, !a.bereit ? 3000 : a.text && !a.gehoert ? 2000 : 10000); // nach einer Pause kam nichts Neues mehr: kürzer warten
   }
 
   const taste = el('sprechen');

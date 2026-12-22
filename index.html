@@ -1843,11 +1843,18 @@
   function zeigeVollbildTaste() {
     el('vollbild').hidden = !document.fullscreenEnabled || !!document.fullscreenElement || matchMedia('(display-mode: fullscreen)').matches;
   }
-  el('vollbild').onclick = function () {
+  function insVollbild() {
     document.documentElement.requestFullscreen().then(function () {
       return screen.orientation.lock('landscape'); // das Handy steht quer im Gehäuse
     }).catch(function (e) { protokolliere('Vollbild: ' + e.message); });
-  };
+  }
+  el('vollbild').onclick = function () { if (!document.fullscreenElement) { insVollbild(); } };
+  // Ohne Installation erlaubt Chrome das Vollbild erst nach einer Berührung. Deshalb schaltet jedes Antippen
+  // der Hauptseite es ein. In den Einstellungen nicht, damit man dort an die Browserleiste kommt.
+  document.addEventListener('touchend', function () {
+    if (el('vollbild').hidden || el('chat').hidden || !navigator.userActivation || !navigator.userActivation.isActive) { return; }
+    insVollbild();
+  }, true);
   document.addEventListener('fullscreenchange', zeigeVollbildTaste);
   zeigeVollbildTaste();
 
@@ -1881,6 +1888,9 @@
   function uebernehmeUpdate() {
     const letztes = Number(lade('assistent-update', 0));
     if (!updateWartet || stufe === 0 || el('chat').hidden || Date.now() - letztes < 60 * 60 * 1000) { return; }
+    // Neu laden beendet dieses Vollbild bis zum nächsten Antippen, deshalb dann nur zwischen 2 und 5 Uhr.
+    const stunde = new Date().getHours();
+    if (document.fullscreenElement && (stunde < 2 || stunde >= 5)) { return; }
     sichere('assistent-update', Date.now()); // höchstens einmal pro Stunde neu laden
     sessionStorage.setItem('assistent-weiter', JSON.stringify({ bedient: bedient, vollSeit: vollSeit }));
     location.reload();

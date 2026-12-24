@@ -12,14 +12,14 @@
 <title>Assistent</title>
 <style>
   * { box-sizing: border-box; }
-  :root { --schrift: 30px; --licht: #a9f5bd; --warnung: #ffbd59; --flaeche: #111613; --rand: #35403a; --leise: #a8b3ac; color-scheme: dark; }
+  :root { --schrift: 30px; --licht: #a9f5bd; --warnung: #ffbd59; --flaeche: #111613; --rand: #35403a; --leise: #a8b3ac; --druck: #26302a; --hell: #d4fbde; color-scheme: dark; }
   html, body { height: 100%; margin: 0; background: #000; }
   body { font: 20px/1.4 Roboto, sans-serif; color: #fff; }
   button { min-height: 80px; margin: 0; border: 2px solid var(--rand); border-radius: 40px; padding: 0 20px; background: var(--flaeche); color: #fff; font: 500 22px/1.15 Roboto, sans-serif; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-  button:active { background: #26302a; }
+  button:active { background: var(--druck); }
   button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid var(--licht); outline-offset: 2px; }
   .haupt { background: var(--licht); border-color: var(--licht); color: #08130c; }
-  .haupt:active { background: #d4fbde; }
+  .haupt:active { background: var(--hell); }
   svg { display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   [hidden] { display: none !important; }
 
@@ -69,7 +69,7 @@
   .rund { flex: none; width: 128px; height: 128px; border-radius: 50%; border: 2px solid var(--rand); background: var(--flaeche); color: var(--licht); display: flex; align-items: center; justify-content: center; }
   .rund svg { width: 50px; height: 50px; }
   .rund b { display: none; width: 38px; height: 38px; border-radius: 8px; background: #08130c; }
-  #sprechen:active .rund { background: #26302a; }
+  #sprechen:active .rund { background: var(--druck); }
   #sprechen.hoert { color: #fff; }
   #sprechen.hoert .rund { background: var(--licht); border-color: var(--licht); }
   #sprechen.hoert svg { display: none; }
@@ -137,6 +137,12 @@
   #schoner.nacht #schonerfigur { opacity: .25; }
   #schoner.aus #schonerfigur { display: none; }
   #schoner #schonerfigur.blende { opacity: 0; }
+  /* Batterie auf dem sonst schwarzen Bildschirm: rot = laden, grün = Kabel ab */
+  #notakku { display: none; position: absolute; left: 0; top: 0; width: 132px; color: #ff4a4a; }
+  #notakku.voll { color: #35d968; }
+  #notakku rect.fuellung { fill: currentColor; stroke: none; }
+  #schoner.aus #notakku.an { display: block; }
+  #schoner.nacht #notakku { opacity: .4; }
 
   /* ---------- Einstellungen ---------- */
   #einstellungen { max-width: 760px; min-height: 100%; margin: 0 auto; padding: 0 20px 40px; }
@@ -151,6 +157,13 @@
   #einstellungen label { display: block; font-size: 17px; }
   #einstellungen input, #einstellungen select, #einstellungen textarea { display: block; width: 100%; margin-top: 6px; padding: 10px 14px; border: 1px solid var(--rand); border-radius: 12px; background: var(--flaeche); color: #fff; font: 18px/1.4 Roboto, sans-serif; }
   #einstellungen input, #einstellungen select { height: 54px; }
+  #einstellungen input[type=range] { -webkit-appearance: none; appearance: none; height: 30px; margin: 18px 0 12px; padding: 0; border: 0; border-radius: 15px; }
+  #einstellungen input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 44px; height: 44px; border-radius: 50%; border: 4px solid #000; background: var(--licht); box-shadow: 0 0 0 2px #fff; }
+  #einstellungen #farbton { background: linear-gradient(to right, #ff8080, #ffff80, #80ff80, #80ffff, #8080ff, #ff80ff, #ff8080); }
+  #einstellungen #farbkraft { background: linear-gradient(to right, #d1d1d1, var(--voll, #33ff70)); }
+  #farbtupfer { display: flex; flex-wrap: wrap; gap: 12px; margin: 14px 0; }
+  #einstellungen #farbtupfer button { width: 56px; height: 56px; min-height: 0; padding: 0; border-radius: 50%; border: 4px solid #000; }
+  #einstellungen #farbtupfer button.an { box-shadow: 0 0 0 3px #fff; }
   #einstellungen .meldung { margin: 8px 0 0; color: #fff; white-space: pre-line; }
   #einstellungen .meldung:empty { display: none; }
   #protokoll { white-space: pre-wrap; overflow-wrap: break-word; font: 14px/1.4 monospace; background: var(--flaeche); border-radius: 12px; padding: 12px; margin: 10px 0; }
@@ -187,7 +200,7 @@
     </div>
   </div>
 </div>
-<div id="schoner" hidden><div id="schonerfigur"><canvas id="schonerbild" width="648" height="408"></canvas><div id="schonertext"></div><div id="wettertext" hidden></div></div></div>
+<div id="schoner" hidden><div id="schonerfigur"><canvas id="schonerbild" width="648" height="408"></canvas><div id="schonertext"></div><div id="wettertext" hidden></div></div><div id="notakku"><svg viewBox="0 0 38 20"><rect x="1" y="1" width="31" height="18" rx="5"/><path d="M36 7v6"/><rect id="notstand" class="fuellung" x="4" y="4" width="25" height="12" rx="2.5"/></svg></div></div>
 
 <div id="einstellungen" hidden>
   <div id="leiste">
@@ -212,9 +225,19 @@
   <h2>Stimme</h2>
   <div class="felder">
     <label>Antworten vorlesen<select id="vorlesen"><option value="an">an</option><option value="aus">aus</option></select></label>
+    <label>Lautstärke der KI-Stimme<select id="lautstaerke"><option value="normal">normal</option><option value="lauter">lauter</option><option value="sehrlaut">sehr laut</option><option value="maximal">maximal, mit Besuch im Raum</option></select></label>
     <label>KI-Stimme<select id="kiStimme"><option value="aura-2-elara-de">Elara (Frau, ruhig und klar)</option><option value="aura-2-viktoria-de">Viktoria (Frau, warm und fröhlich)</option><option value="aura-2-aurelia-de">Aurelia (junge Frau, natürlich)</option><option value="aura-2-lara-de">Lara (junge Frau, einfühlsam)</option><option value="aura-2-kara-de">Kara (junge Frau, freundlich)</option><option value="aura-2-fabian-de">Fabian (älterer Mann, natürlich)</option><option value="aura-2-julius-de">Julius (Mann, locker)</option><option value="aus">aus, nur Handystimme</option></select></label>
     <label>Ersatzstimme des Handys<select id="stimme"></select></label>
     <button id="stimme-testen">Stimme anhören</button>
+  </div>
+
+  <h2>Farbe</h2>
+  <p>Tippe auf eine Farbe oder mische dir deine eigene. Gespeichert wird sie erst mit „Speichern“.</p>
+  <div id="farbtupfer"></div>
+  <div class="felder">
+    <label>Farbton<input id="farbton" type="range" min="0" max="359"></label>
+    <label>Kräftigkeit<input id="farbkraft" type="range" min="0" max="100"></label>
+    <label>Farbcode<input id="farbe" autocapitalize="off" autocomplete="off" spellcheck="false" maxlength="7" placeholder="#a9f5bd"></label>
   </div>
 
   <h2>Bedienung und Anzeige</h2>
@@ -314,6 +337,7 @@
     ort: '',
     pruefzeit: '10',
     schrift: '30',
+    farbe: '#a9f5bd',
     signalton: 'an',
     wetterStandby: 'an',
     gesichtNach: '60',
@@ -325,6 +349,7 @@
     vorlesen: 'an',
     deepgramKey: '',
     kiStimme: 'aura-2-elara-de',
+    lautstaerke: 'normal',
     stimme: '',
     anweisung: 'Du bist ein freundlicher Helfer für einen älteren Herrn, der dich per Sprache fragt, meist zu Computer, Handy und Technik. Antworte immer auf Deutsch und duze ihn. Antworte in höchstens drei kurzen Sätzen, mit einfachen Worten, ohne Fachbegriffe, ohne Aufzählungen und ohne Formatierung. Wenn die Frage unklar ist, stelle genau eine kurze Rückfrage, statt zu raten. Bei Anleitungen nenne nur den nächsten Schritt und frage, ob du weitermachen sollst. Wenn es um Passwörter, Geld, Bankdaten oder unerwartete Anrufe und Nachrichten von angeblichen Firmen geht, rate zur Vorsicht und empfiehl ihm, vorher seinen Sohn zu fragen.'
   };
@@ -353,8 +378,79 @@
     if (h > 24 || m > 59 || (h === 24 && m > 0)) { return ''; }
     return ('0' + (h % 24)).slice(-2) + ':' + ('0' + m).slice(-2);
   }
-  function wendeAn() { document.documentElement.style.setProperty('--schrift', einst.schrift + 'px'); }
+
+  // ----- Wunschfarbe -----
+  let LICHT = STANDARD.farbe, PUNKTFARBE = '#0d1410'; // leuchtende und dunkle Punkte des Gesichts
+  // Macht aus „#ABC“ oder „a1b2c3“ einen Farbcode wie „#a1b2c3“. Unlesbares ergibt ''.
+  function farbcode(t) {
+    const z = String(t).trim().toLowerCase().match(/^#?([0-9a-f]{6}|[0-9a-f]{3})$/);
+    return !z ? '' : '#' + (z[1].length === 3 ? z[1].replace(/./g, '$&$&') : z[1]);
+  }
+  function anteile(farbe) { return [1, 3, 5].map(function (i) { return parseInt(farbe.substr(i, 2), 16); }); }
+  function alsCode(werte) { return '#' + werte.map(function (w) { return ('0' + Math.round(w).toString(16)).slice(-2); }).join(''); }
+  function mische(a, b, teil) { // teil 0 = nur a, 1 = nur b
+    const x = anteile(a), y = anteile(b);
+    return alsCode(x.map(function (w, i) { return w + (y[i] - w) * teil; }));
+  }
+  // Zu dunkle Farben werden aufgehellt, sonst wären Gesicht und Tasten auf Schwarz nicht zu erkennen.
+  function lesbar(farbe) {
+    function hell(f) {
+      const c = anteile(f).map(function (w) { w /= 255; return w <= 0.04045 ? w / 12.92 : Math.pow((w + 0.055) / 1.055, 2.4); });
+      return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    }
+    while (hell(farbe) < 0.27) { farbe = mische(farbe, '#ffffff', 0.08); }
+    return farbe;
+  }
+  function wendeFarbeAn(farbe) {
+    const s = document.documentElement.style, eigene = farbe !== STANDARD.farbe;
+    LICHT = lesbar(farbe);
+    PUNKTFARBE = eigene ? mische('#000000', LICHT, 0.08) : '#0d1410';
+    const toene = {
+      '--licht': LICHT, '--hell': mische(LICHT, '#ffffff', 0.5), '--druck': mische('#000000', LICHT, 0.2),
+      '--flaeche': mische('#000000', LICHT, 0.09), '--rand': mische('#000000', LICHT, 0.28), '--leise': mische('#adadad', LICHT, 0.15)
+    };
+    Object.keys(toene).forEach(function (n) { if (eigene) { s.setProperty(n, toene[n]); } else { s.removeProperty(n); } });
+  }
+  function wendeAn() {
+    document.documentElement.style.setProperty('--schrift', einst.schrift + 'px');
+    wendeFarbeAn(farbcode(einst.farbe) || STANDARD.farbe);
+  }
   wendeAn();
+
+  // Farbwahl in den Einstellungen. Das Farbfenster von Android wäre im Querformat womöglich nicht bedienbar.
+  const TUPFER = { Mint: '#a9f5bd', Türkis: '#7fe9e4', Blau: '#8fc4ff', Violett: '#c9a9ff', Rosa: '#ffa6d0', Rot: '#ff7d72', Orange: '#ffb066', Gelb: '#ffe27a', Weiß: '#f2f2f2' };
+  function ausRegler(ton, kraft) { // HSL in einen Farbcode umrechnen, kräftige Farben sind etwas dunkler
+    const s = kraft / 100, l = 0.82 - 0.22 * s, a = s * Math.min(l, 1 - l);
+    return alsCode([0, 8, 4].map(function (n) {
+      const k = (n + ton / 30) % 12;
+      return 255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)));
+    }));
+  }
+  function zeigeFarbwahl(farbe, ohneRegler) {
+    if (!ohneRegler) {
+      const c = anteile(farbe), max = Math.max.apply(null, c), min = Math.min.apply(null, c), d = max - min;
+      const ton = !d ? 0 : max === c[0] ? (c[1] - c[2]) / d : max === c[1] ? 2 + (c[2] - c[0]) / d : 4 + (c[0] - c[1]) / d;
+      el('farbton').value = (ton * 60 + 360) % 360;
+      el('farbkraft').value = !d ? 0 : 100 * d / (255 - Math.abs(max + min - 255));
+    }
+    document.documentElement.style.setProperty('--voll', ausRegler(Number(el('farbton').value), 100));
+    Array.from(el('farbtupfer').children).forEach(function (b) { b.classList.toggle('an', b.value === farbe); });
+    wendeFarbeAn(farbe); // gleich zeigen, „Zurück“ ohne Speichern macht es rückgängig
+  }
+  Object.keys(TUPFER).forEach(function (name) {
+    const b = document.createElement('button');
+    b.value = TUPFER[name];
+    b.style.background = TUPFER[name];
+    b.setAttribute('aria-label', name);
+    b.onclick = function () { el('farbe').value = b.value; zeigeFarbwahl(b.value); };
+    el('farbtupfer').appendChild(b);
+  });
+  el('farbton').oninput = el('farbkraft').oninput = function () {
+    if (this.id === 'farbton' && el('farbkraft').value < 15) { el('farbkraft').value = 70; } // bei Weiß täte der Farbton sonst nichts
+    el('farbe').value = ausRegler(Number(el('farbton').value), Number(el('farbkraft').value));
+    zeigeFarbwahl(el('farbe').value, true);
+  };
+  el('farbe').oninput = function () { const f = farbcode(el('farbe').value); if (f) { zeigeFarbwahl(f); } };
 
   // Nur Abweichungen speichern, damit neue Startwerte aus Updates auch ankommen.
   function speichereEinstellungen() {
@@ -362,6 +458,7 @@
     FELDER.forEach(function (f) {
       let wert = verborgen(f) ? einst[f] : el(f).value.trim();
       if (f === 'nachtVon' || f === 'nachtBis') { wert = uhrzeit(wert) || einst[f]; } // Unlesbares nicht übernehmen
+      if (f === 'farbe') { wert = farbcode(wert) || einst[f]; }
       if (wert && wert !== STANDARD[f]) { abweichend[f] = wert; }
     });
     einst = Object.assign({}, STANDARD, abweichend);
@@ -372,6 +469,7 @@
   function fuelleFelder() {
     fuelleStimmen(einst.stimme);
     FELDER.forEach(function (f) { el(f).value = verborgen(f) ? '' : einst[f]; });
+    zeigeFarbwahl(farbcode(einst.farbe) || STANDARD.farbe);
   }
 
   // ---------- Fehlerprotokoll ----------
@@ -448,6 +546,7 @@
     t += ' Nenne nie Telefonnummern von Banken, Versicherungen, Behörden, Bezahldiensten, Kundendiensten oder Computerhilfen, auch nicht aus der Websuche, denn darunter sind Nummern von Betrügern.' +
       ' Verweise stattdessen auf die Nummer auf der Bankkarte, der Rechnung oder dem Vertrag oder auf seinen Sohn. Notrufnummern wie 110, 112, 116117 und 116116 darfst du nennen.' +
       ' Rate nie dazu, Fremden Zugriff auf Computer oder Handy zu geben oder dafür ein Programm zu installieren.';
+    t += ' Folgt nach deiner Antwort noch ein weiterer Schritt, beende sie genau mit der Frage: Soll ich weitermachen?';
     if (wetter) { t += '\n\nAktuelle Wetterdaten für Fragen zum Wetter: ' + wetter; }
     return t;
   }
@@ -715,12 +814,20 @@
     zeigeErgebnis(frage, antwort, null);
   }
 
+  // Endet die Antwort mit einer Frage, auf die „Ja, bitte mach weiter“ passt? Die KI fragt jedes Mal etwas anders.
+  function fragtNachWeiter(text) {
+    const treffer = text.match(/([^.!?:]+)\?["“”)\s]*$/), f = treffer ? treffer[1].trim() : '';
+    if (!f || /^(w(as|ie|er|en|em|ann|arum|o\S*|elche\S*))\s/i.test(f) || /\soder\s+\S/i.test(f) || /weiterhelfen|weitere[nrsm]?\s|sonst noch|etwas ander/i.test(f)) { return false; }
+    return /^(und |dann |also )?soll(en)? (ich|wir)\s/i.test(f) || /weiter|(nächste|zweite|dritte|letzte)\S* schritt/i.test(f) ||
+      /(möchtest|willst|magst) du.*(dass ich|mehr|hören|wissen)/i.test(f) || /geklappt|bereit$/i.test(f);
+  }
+
   // nochmal: nur nach einem Fehler, der beim nächsten Versuch schon behoben sein kann
   function zeigeErgebnis(frage, text, nochmal) {
     wechsle('antwort', frage, text);
     letzteAntwort = text;
     wiederholung = nochmal;
-    gehtWeiter = !nochmal && /weiter(?!e[nrsm]?\s)[^.!?]*\?\s*$/i.test(text);
+    gehtWeiter = !nochmal && fragtNachWeiter(text);
     zeigeTasten();
     if (einst.vorlesen === 'an') {
       // Ohne Internet würde die KI-Stimme nur lange warten, deshalb spricht dann gleich das Handy.
@@ -796,6 +903,12 @@
     try { // gleich bei der Berührung, damit der Signalton später ohne Verzögerung kommt
       ton = new AudioContext();
       ton.resume();
+      // Unhörbar leise laufen lassen: Ein schlafender Lautsprecher verschluckt sonst den kurzen Signalton.
+      const wach = ton.createOscillator(), leise = ton.createGain();
+      leise.gain.value = 0.0003;
+      wach.connect(leise);
+      leise.connect(ton.destination);
+      wach.start();
     } catch (e) { protokolliere('Lautstärke: ' + e.message); ton = null; }
     // Meldet sich das Mikrofon gar nicht, soll „Einen Moment“ nicht für immer stehen bleiben.
     const frist = setTimeout(function () {
@@ -804,9 +917,11 @@
       protokolliere('Aufnahme: Das Mikrofon hat sich nicht gemeldet');
       beendet(bisher, NOCHMAL_SPRECHEN);
     }, 20000);
+    // Ohne Echounterdrückung, denn mit ihr schaltet Chrome das Handy in den Telefonier-Modus. Dann ist der Signalton
+    // kaum oder gar nicht zu hören. Gebraucht wird sie nicht: Beim Zuhören ist die Stimme der App immer still.
     navigator.mediaDevices.getUserMedia({
-      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-    }).then(function (s) {
+      audio: { channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: true }
+    }).then(async function (s) {
       strom = s;
       clearTimeout(frist);
       if (a !== aufnahme) { raeumeAuf(); return; } // zu spät, es wartet niemand mehr
@@ -814,12 +929,11 @@
       rekorder = new MediaRecorder(s, MediaRecorder.isTypeSupported(art) ? { mimeType: art, audioBitsPerSecond: 32000 } : {});
       rekorder.ondataavailable = function (e) { if (e.data.size) { teile.push(e.data); } };
       rekorder.onstop = auswerten;
-      setTimeout(function () {
-        if (a !== aufnahme) { raeumeAuf(); return; }
-        try { rekorder.start(); } catch (e) { gescheitert(e); return; }
-        zeigeHoeren(bisher);
-        ueberwache();
-      }, signalton() ? 200 : 0);
+      await signalton();
+      if (a !== aufnahme) { raeumeAuf(); return; }
+      rekorder.start();
+      zeigeHoeren(bisher);
+      ueberwache();
     }).catch(gescheitert);
 
     function gescheitert(e) {
@@ -830,21 +944,28 @@
       if (a === aufnahme) { beendet(bisher, e.name === 'NotAllowedError' ? KEIN_MIKROFON : NOCHMAL_SPRECHEN); }
     }
 
-    // Kurzer Ton wie beim Anrufbeantworter: Jetzt sprechen.
-    function signalton() {
-      if (!ton || einst.signalton !== 'an') { return false; }
-      const quelle = ton.createOscillator(), regler = ton.createGain(), ab = ton.currentTime;
-      quelle.frequency.value = 880;
-      regler.gain.setValueAtTime(0, ab);
-      regler.gain.linearRampToValueAtTime(0.25, ab + 0.02);
-      regler.gain.setValueAtTime(0.25, ab + 0.12);
-      regler.gain.linearRampToValueAtTime(0, ab + 0.16);
-      quelle.connect(regler);
-      regler.connect(ton.destination);
-      quelle.start(ab);
-      quelle.stop(ab + 0.17);
-      return true;
+    // Doppelton wie beim Anrufbeantworter: Jetzt sprechen. Kehrt zurück, wenn er verklungen ist.
+    async function signalton() {
+      if (!ton || einst.signalton !== 'an') { return; }
+      for (let i = 0; i < 16 && !(ton.state === 'running' && ton.currentTime > 0); i++) { await pause(50); }
+      if (a !== aufnahme) { return; }
+      if (ton.state !== 'running') { protokolliere('Signalton: Ton ist gesperrt (' + ton.state + ')'); return; }
+      const ab = ton.currentTime + 0.08, laut = einst.lautstaerke === 'normal' ? 0.5 : 0.9;
+      [[740, 0, 0.13], [988, 0.13, 0.32]].forEach(function (k) {
+        const quelle = ton.createOscillator(), regler = ton.createGain();
+        quelle.frequency.value = k[0];
+        regler.gain.setValueAtTime(0, ab + k[1]);
+        regler.gain.linearRampToValueAtTime(laut, ab + k[1] + 0.02);
+        regler.gain.setValueAtTime(laut, ab + k[2] - 0.05);
+        regler.gain.linearRampToValueAtTime(0, ab + k[2]);
+        quelle.connect(regler);
+        regler.connect(ton.destination);
+        quelle.start(ab + k[1]);
+        quelle.stop(ab + k[2]);
+      });
+      await pause(450);
     }
+    function pause(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
     // Misst nur die Lautstärke, damit die App Sprechen und Stille unterscheiden kann.
     function ueberwache() {
@@ -1137,12 +1258,79 @@
     return hole('https://api.deepgram.com/v1/speak?encoding=mp3&model=' + encodeURIComponent(wahl.kiStimme),
       { Authorization: 'Token ' + wahl.deepgramKey }, { text: text }, 12000, true);
   }
-  // Bei einem Aussetzer im Netz noch einmal versuchen. Falscher Schlüssel oder leeres Guthaben: gleich aufgeben.
-  function holeTonSicher(text, wahl) {
-    return holeTon(text, wahl).catch(function (e) {
-      if (e.status >= 400 && e.status < 500) { throw e; }
-      return holeTon(text, wahl);
-    });
+
+  // Deepgram schickt den Ton schon, während er noch entsteht. Die App sammelt ihn in kleinen Stücken und spielt
+  // die ersten sofort ab, statt auf die ganze Antwort zu warten.
+  const RATE = 24000; // Tonwerte pro Sekunde
+  function ladeTon(text, wahl) {
+    const ton = { teile: [], laenge: 0, fertig: false, fehler: null, neu: function () {} }; // neu: meldet jedes neue Stück
+    function dazu(werte) {
+      if (!werte.length) { return; }
+      ton.teile.push(werte);
+      ton.laenge += werte.length;
+      ton.neu();
+    }
+    empfange(text, wahl, dazu).catch(async function (e) {
+      // Falscher Schlüssel oder leeres Guthaben: gleich aufgeben. Mitten im Satz neu anfangen geht auch nicht.
+      if (ton.laenge || (e.status > 400 && e.status < 500)) { throw e; }
+      const ganz = await holeTon(text, wahl); // zweiter Versuch auf dem einfachen Weg: alles auf einmal
+      const werte = (await new OfflineAudioContext(1, 1, RATE).decodeAudioData(await ganz.arrayBuffer())).getChannelData(0);
+      for (let i = 0; i < werte.length; i += RATE / 2) {
+        dazu(Int16Array.from(werte.subarray(i, i + RATE / 2), function (x) { return Math.max(-1, Math.min(1, x)) * 32767; }));
+      }
+    }).catch(function (e) { ton.fehler = e; }).then(function () { ton.fertig = true; ton.neu(); });
+    return ton;
+  }
+  async function empfange(text, wahl, dazu) {
+    const stopp = new AbortController();
+    let uhr = 0, rest = new Uint8Array(0), kopf = true, etwas = false;
+    function frist(ms) { clearTimeout(uhr); uhr = setTimeout(function () { stopp.abort(); }, ms); }
+    frist(10000);
+    try {
+      const a = await fetch('https://api.deepgram.com/v1/speak?encoding=linear16&container=wav&sample_rate=' + RATE + '&model=' + encodeURIComponent(wahl.kiStimme), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Token ' + wahl.deepgramKey },
+        body: JSON.stringify({ text: text }),
+        signal: stopp.signal
+      });
+      if (!a.ok) {
+        const fehler = new Error('Code ' + a.status + ': ' + (await a.text()).slice(0, 300));
+        fehler.status = a.status;
+        throw fehler;
+      }
+      const leser = a.body.getReader();
+      for (;;) {
+        const stueck = await leser.read();
+        if (stueck.done) { break; }
+        frist(8000);
+        let b = new Uint8Array(rest.length + stueck.value.length);
+        b.set(rest);
+        b.set(stueck.value, rest.length);
+        if (kopf) {
+          const ab = tonBeginn(b);
+          if (ab < 0) { rest = b; continue; }
+          kopf = false;
+          b = b.slice(ab);
+        }
+        const gerade = b.length - b.length % 2; // ein Tonwert hat zwei Bytes
+        rest = b.slice(gerade);
+        if (gerade) { etwas = true; dazu(new Int16Array(b.slice(0, gerade).buffer)); }
+      }
+      if (!etwas) { throw new Error('Es kam kein Ton'); }
+    } catch (e) {
+      throw e.name === 'AbortError' ? new Error('Der Ton kam nicht rechtzeitig') : e;
+    } finally { clearTimeout(uhr); }
+  }
+  // Sucht in einer WAV-Datei die Stelle, an der der Ton anfängt. -1 = noch nicht genug Daten
+  function tonBeginn(b) {
+    function name(i) { return String.fromCharCode(b[i], b[i + 1], b[i + 2], b[i + 3]); }
+    if (b.length < 12) { return -1; }
+    if (name(0) !== 'RIFF') { return 0; }
+    for (let i = 12; i + 8 <= b.length;) {
+      if (name(i) === 'data') { return i + 8; }
+      i += 8 + b[i + 4] + b[i + 5] * 256;
+    }
+    return -1;
   }
 
   // Die Töne der letzten Antwort bleiben für „Nochmal hören“ im Speicher. Das kostet kein Guthaben und klingt genau gleich.
@@ -1150,22 +1338,20 @@
   function holeToene(liste, wahl) {
     const neu = {};
     const toene = liste.map(function (teil) {
-      const name = wahl.kiStimme + '|' + teil.text;
-      const ton = neu[name] = gemerkt[name] || holeTonSicher(teil.text, wahl);
-      ton.catch(function () { delete neu[name]; }); // Fehlgeschlagenes nicht merken, behandelt wird der Fehler beim Abspielen
-      return ton;
+      const name = wahl.kiStimme + '|' + teil.text, alt = gemerkt[name];
+      return neu[name] = alt && !alt.fehler ? alt : ladeTon(teil.text, wahl);
     });
     gemerkt = neu;
     return toene;
   }
 
   // Jeder Auftrag an Deepgram klingt etwas anders: Lautstärke, Tonlage, Klang.
-  // Deshalb geht die ganze Antwort möglichst in einem Stück hin, nur sehr lange Antworten werden geteilt.
+  // Deshalb geht die ganze Antwort in einem Stück hin. Nur was über Deepgrams Grenze von 2000 Zeichen käme, wird geteilt.
   function fasseZusammen(liste) {
     const teile = [];
     liste.forEach(function (satz, nr) {
       const letztes = teile[teile.length - 1];
-      if (letztes && letztes.text.length + satz.text.length < 450) {
+      if (letztes && letztes.text.length + satz.text.length < 1900) {
         letztes.text += ' ' + satz.text;
         letztes.bis = satz.bis;
       } else {
@@ -1175,20 +1361,42 @@
     return teile;
   }
 
-  // Deepgram spricht jeden Satz unterschiedlich laut. Der Faktor bringt alle auf dieselbe Lautstärke.
-  function lautstaerke(ton) {
-    const werte = ton.getChannelData(0);
-    let summe = 0, anzahl = 0, spitze = 0;
-    for (let i = 0; i < werte.length; i += 4) { // jeder vierte Wert genügt
-      const x = Math.abs(werte[i]);
-      if (x > spitze) { spitze = x; }
-      if (x > 0.01) { summe += x * x; anzahl++; } // Pausen zählen nicht mit
-    }
-    if (!anzahl) { return 1; }
-    const faktor = 0.11 / Math.sqrt(summe / anzahl);
-    // Stärker anheben würde auch Rauschen und Klangfehler lauter machen.
-    return Math.min(2.5, Math.max(0.3, Math.min(faktor, 0.95 / spitze))); // nie übersteuern
+  // Bringt die Stimme auf die gewünschte Lautstärke. Mehr als „normal“ schafft der Lautsprecher nur, wenn leise Laute
+  // stark und laute wenig angehoben werden, wie im Radio. Tiefe Töne kann er nicht wiedergeben, sie kosten nur Platz.
+  const LAUT = { normal: 0.11, lauter: 0.18, sehrlaut: 0.28, maximal: 0.42 }; // angestrebte mittlere Lautstärke
+  function verstaerker(stufe) {
+    const ziel = LAUT[stufe] || LAUT.normal, mehr = ziel > LAUT.normal, nach = stufe === 'maximal' ? 1.4 : stufe === 'sehrlaut' ? 1.2 : 1;
+    const bisher = lade('assistent-pegel', 0.08); // so laut kam die Stimme zuletzt an
+    let summe = bisher * bisher * RATE / 4, anzahl = RATE / 4, faktor = 0, huelle = 0, tief = 0;
+    return {
+      // liest ganze Zahlen aus werte und schreibt den fertigen Ton ab Stelle ab in ausgabe
+      wandle: function (werte, ausgabe, ab) {
+        for (let i = 0; i < werte.length; i += 4) { // jeder vierte Wert genügt
+          const x = werte[i] / 32768;
+          if (x > 0.01 || x < -0.01) { summe += x * x; anzahl++; } // Pausen zählen nicht mit
+        }
+        const soll = Math.min(2.5 * ziel / LAUT.normal, Math.max(0.3, ziel / Math.sqrt(summe / anzahl)));
+        faktor = faktor || soll;
+        const schritt = (soll - faktor) / werte.length; // Änderungen gleitend, damit nichts springt
+        for (let i = 0; i < werte.length; i++) {
+          let x = werte[i] / 32768;
+          if (mehr) { tief += 0.04 * (x - tief); x -= tief; }
+          faktor += schritt;
+          x *= faktor;
+          const b = Math.abs(x);
+          huelle = b > huelle ? huelle + (b - huelle) * 0.1 : huelle * 0.9995;
+          if (huelle > 0.45) { x *= Math.pow(0.45 / huelle, 0.75); }
+          x *= nach;
+          if (x > 0.8) { x = 0.8 + 0.18 * Math.tanh((x - 0.8) / 0.18); } // nie übersteuern
+          else if (x < -0.8) { x = -0.8 + 0.18 * Math.tanh((x + 0.8) / 0.18); }
+          ausgabe[ab + i] = x;
+        }
+      },
+      merke: function () { sichere('assistent-pegel', Math.sqrt(summe / anzahl)); }
+    };
   }
+
+  let tempoKi = lade('assistent-tempo-ki', 75); // Millisekunden pro Buchstabe, solange die Länge noch nicht feststeht
 
   async function sprichMitKI(saetze, wahl, mitlaufen) {
     const dieser = lauf;
@@ -1196,33 +1404,12 @@
     let i = 0;
     if (mitlaufen) { wortUhr = setTimeout(allesHell, 15000); } // kommt gar nichts, darf der Text nicht dunkel bleiben
     try {
-      const anlage = tonanlage = new AudioContext();
-      // Alle Teile gleich anfordern, damit zwischen ihnen keine Lücke entsteht.
+      let anlage;
+      try { anlage = new AudioContext({ sampleRate: RATE }); } catch (e) { anlage = new AudioContext(); }
+      tonanlage = anlage;
       const toene = holeToene(liste, wahl);
       for (; i < liste.length; i++) {
-        const daten = await toene[i];
-        if (dieser !== lauf) { return; }
-        const ton = await anlage.decodeAudioData(await daten.arrayBuffer());
-        if (dieser !== lauf) { return; }
-        if (anlage.state !== 'running') {
-          await Promise.race([anlage.resume(), new Promise(function (r) { setTimeout(r, 1000); })]);
-          if (dieser !== lauf) { return; }
-          if (anlage.state !== 'running') { throw new Error('Ton ist gesperrt'); }
-        }
-        await new Promise(function (fertig) {
-          const quelle = anlage.createBufferSource();
-          quelle.buffer = ton;
-          const regler = anlage.createGain();
-          regler.gain.value = lautstaerke(ton);
-          quelle.connect(regler);
-          regler.connect(anlage.destination);
-          quelle.onended = fertig;
-          quelle.start();
-          if (mitlaufen) {
-            stimmeAn();
-            schaetze(liste[i].von, liste[i].bis, ton.duration * 1000 / gewicht(liste[i].text), dieser);
-          }
-        });
+        await spiele(anlage, toene[i], liste[i], wahl, mitlaufen, dieser);
         if (dieser !== lauf) { return; }
         if (mitlaufen) { satzFertig(liste[i]); }
       }
@@ -1233,7 +1420,69 @@
       schliesseTon();
       if (mitlaufen) { kiPauseBis = Date.now() + 10 * 60 * 1000; }
       else { el('e-meldung').textContent = 'Die KI-Stimme geht gerade nicht, du hörst die Handystimme.' + (e.status === 401 || e.status === 403 ? ' Stimmt der Deepgram-Schlüssel?' : ''); }
-      sprichMitHandy(saetze.slice(i < liste.length ? liste[i].ab : saetze.length), wahl, mitlaufen); // den Rest spricht das Handy
+      // Den Rest spricht das Handy. Brach die Stimme mittendrin ab, beginnt es mit dem angefangenen Satz.
+      const ab = i < liste.length ? (e.mittendrin && mitlaufen ? aktuell : liste[i].von) : Infinity;
+      sprichMitHandy(saetze.filter(function (s) { return s.bis >= ab; }), wahl, mitlaufen);
+    }
+  }
+
+  // Spielt einen Ton ab, der vielleicht noch geladen wird. Kehrt zurück, wenn er zu Ende ist.
+  async function spiele(anlage, ton, teil, wahl, mitlaufen, dieser) {
+    const klang = verstaerker(wahl.lautstaerke), gesamt = gewicht(teil.text);
+    let stueck = 0, gelesen = 0;              // schon eingeplante Stücke und Tonwerte
+    let beginn = 0, bis = 0, luecken = 0;     // Zeiten in Tonwerten seit dem Start der Tonanlage
+    let letztes = null, wort = teil.von, davor = 0;
+
+    // Lässt die Wörter passend zur Stimme hell werden
+    function folge() {
+      clearTimeout(wortUhr);
+      if (dieser !== lauf) { return; }
+      const dauer = ton.fertig && !ton.fehler ? ton.laenge / RATE : gesamt * tempoKi / 1000;
+      const stelle = Math.max(0, anlage.currentTime - (beginn + luecken) / RATE) / dauer * gesamt;
+      while (wort < teil.bis && davor + gewicht(woerter[wort].textContent) <= stelle) { davor += gewicht(woerter[wort++].textContent); }
+      if (wort !== aktuell || !woerter[wort].className) { erhelle(wort); }
+      wortUhr = setTimeout(folge, 100);
+    }
+
+    for (;;) {
+      // Am Anfang einen kleinen Vorrat sammeln, damit die Stimme bei schwankendem WLAN nicht stockt.
+      while (!ton.fertig && ton.laenge - gelesen < RATE * (beginn ? 0.2 : 0.5)) {
+        await new Promise(function (r) { ton.neu = r; });
+        if (dieser !== lauf) { return; }
+      }
+      if (stueck === ton.teile.length) { break; }
+      if (anlage.state !== 'running') {
+        await Promise.race([anlage.resume(), new Promise(function (r) { setTimeout(r, 1000); })]);
+        if (dieser !== lauf) { return; }
+        if (anlage.state !== 'running') { throw new Error('Ton ist gesperrt'); }
+      }
+      const auswahl = [];
+      let laenge = 0;
+      while (stueck < ton.teile.length && laenge < RATE) { auswahl.push(ton.teile[stueck]); laenge += ton.teile[stueck++].length; }
+      const puffer = anlage.createBuffer(1, laenge, RATE), werte = puffer.getChannelData(0);
+      let ab = 0;
+      auswahl.forEach(function (w) { klang.wandle(w, werte, ab); ab += w.length; });
+      gelesen += laenge;
+
+      const fruehestens = Math.ceil((anlage.currentTime + 0.04) * RATE), erstes = !beginn;
+      if (erstes) { beginn = bis = fruehestens; }
+      else if (bis < fruehestens) { luecken += fruehestens - bis; bis = fruehestens; } // das Netz war zu langsam
+      const quelle = anlage.createBufferSource();
+      quelle.buffer = puffer;
+      quelle.connect(anlage.destination);
+      letztes = new Promise(function (r) { quelle.onended = r; });
+      quelle.start(bis / RATE);
+      bis += laenge;
+      if (erstes && mitlaufen) { stimmeAn(); folge(); }
+    }
+    if (letztes) { await letztes; }
+    if (dieser !== lauf) { return; }
+    if (ton.fehler) { ton.fehler.mittendrin = !!beginn; throw ton.fehler; }
+    klang.merke();
+    const gemessen = ton.laenge / RATE * 1000 / gesamt;
+    if (teil.text.length > 20 && gemessen > 30 && gemessen < 200) {
+      tempoKi = Math.round((tempoKi + gemessen) / 2);
+      sichere('assistent-tempo-ki', tempoKi);
     }
   }
   function schliesseTon() {
@@ -1458,6 +1707,8 @@
     if (zustand === 'ruhe') { el('frage').textContent = akkuSatz(); }
     el('frage').classList.toggle('warnung', zustand === 'ruhe' && warnt);
     zeigeSchonertext();
+    el('notakku').className = (akkuDringend() ? 'an ' : '') + (akkuLaune() === 'leer' ? '' : 'voll');
+    el('notstand').setAttribute('width', akkuLaune() === 'leer' ? 5 : 25);
   }
 
   setInterval(zeigeAkku, 30000); // damit der Hinweis nach einer Stunde von selbst kommt
@@ -1473,7 +1724,7 @@
   // ---------- Robotergesicht ----------
   // Das Handy ist der Kopf, das Gesicht besteht aus 27 × 17 runden Leuchtpunkten. # heißt: Punkt an.
   const BREIT = 27, HOCH = 17, PUNKT = 24;
-  const LICHT = '#a9f5bd', BERNSTEIN = '#ffbd59';
+  const BERNSTEIN = '#ffbd59';
   const AUGE = {
     offen: ['......', '.####.', '######', '######', '######', '######', '.####.'],
     gross: ['.####.', '######', '######', '######', '######', '######', '.####.'],
@@ -1597,7 +1848,7 @@
 
   // Jeder Leuchtpunkt wird einmal als kleines Bild vorbereitet und dann nur noch kopiert.
   // Viele Kreise in einem gemeinsamen Pfad ergaben auf dem alten Grafikchip blasse Streifen.
-  const stempel = {};
+  let stempel = {};
   function kreis(s, x, y, farbe, r) {
     const name = farbe + r;
     if (!stempel[name]) {
@@ -1619,23 +1870,29 @@
     });
   }
 
-  // Die dunklen Punkte ändern sich nie, deshalb liegt der Hintergrund fertig bereit.
+  // Die dunklen Punkte ändern sich nur mit der Wunschfarbe, deshalb liegt der Hintergrund fertig bereit.
   const grund = document.createElement('canvas');
   grund.width = BREIT * PUNKT;
   grund.height = HOCH * PUNKT;
-  (function () {
-    const s = grund.getContext('2d', { willReadFrequently: true }), ecke = [4, 2, 1, 1];
-    s.fillStyle = '#000';
-    s.fillRect(0, 0, grund.width, grund.height);
-    for (let y = 0; y < HOCH; y++) {
-      const e = ecke[Math.min(y, HOCH - 1 - y)] || 0;
-      for (let x = e; x < BREIT - e; x++) { kreis(s, x, y, '#0d1410', 7); }
+  let grundfarbe = '';
+  function leere(ziel) {
+    if (grundfarbe !== PUNKTFARBE + LICHT) {
+      grundfarbe = PUNKTFARBE + LICHT;
+      stempel = {}; // die alten Farben werden nicht mehr gebraucht
+      const s = grund.getContext('2d', { willReadFrequently: true }), ecke = [4, 2, 1, 1];
+      s.fillStyle = '#000';
+      s.fillRect(0, 0, grund.width, grund.height);
+      for (let y = 0; y < HOCH; y++) {
+        const e = ecke[Math.min(y, HOCH - 1 - y)] || 0;
+        for (let x = e; x < BREIT - e; x++) { kreis(s, x, y, PUNKTFARBE, 7); }
+      }
     }
-  })();
+    ziel.drawImage(grund, 0, 0);
+  }
 
   function zeichne(flaeche, m) {
     const s = flaeche.getContext('2d');
-    s.drawImage(grund, 0, 0);
+    leere(s);
     if (m.akku >= 0) { // große Batterie statt Gesicht
       const farbe = m.warnt ? BERNSTEIN : LICHT;
       const rand = '#.................#', deckel = '.' + '#'.repeat(17) + '.';
@@ -1671,7 +1928,7 @@
     schlag++;
     if (stufe === 1 && ansicht === 'info') { zeichneInfo(); return; }
     const flaeche = stufe === 1 ? el('schonerbild') : el('gesichtsbild');
-    const m = miene(), jetzt = stufe + JSON.stringify(m);
+    const m = miene(), jetzt = LICHT + stufe + JSON.stringify(m);
     if (jetzt !== gezeichnet) { gezeichnet = jetzt; zeichne(flaeche, m); }
   }, 150);
 
@@ -1769,7 +2026,7 @@
     gezeichnet = jetzt;
     zeigeSchonertext();
     const s = el('schonerbild').getContext('2d');
-    s.drawImage(grund, 0, 0);
+    leere(s);
     if (standby) {
       muster(s, bilder[nr], 0, 0, WETTERFARBEN);
       schreibe(s, standby.grad + '°', ZIFFER, 20.5, 2, standby.grad <= 0 ? '#8fd0ff' : standby.grad >= 25 ? '#ffb35c' : LICHT);
@@ -1804,6 +2061,11 @@
     if (ansicht === 'gesicht') { zielSeite = !zielSeite; } // Gesicht und Uhr stehen nacheinander auf derselben Seite
     const x = Math.round(platzX * (zielSeite ? zufall(0.7, 1) : zufall(0, 0.3))), y = Math.round(Math.max(0, platzY) * Math.random());
     bild.style.transform = 'translate(' + x + 'px, ' + y + 'px)';
+  }
+  let notUmAb = 0;
+  function setzeNotakkuUm() { // auch das kleine Akkusymbol darf sich nicht einbrennen
+    notUmAb = Date.now() + 60000;
+    el('notakku').style.transform = 'translate(' + Math.round(zufall(0.05, 0.95) * (window.innerWidth - 132)) + 'px, ' + Math.round(zufall(0.05, 0.95) * (window.innerHeight - 70)) + 'px)';
   }
   // Gesicht und Uhr wechseln sich mit einer kurzen Blende ab. Nachts und bei wichtigen Akku-Hinweisen bleibt das Gesicht.
   function wechsleAnsicht(sofort) {
@@ -1861,10 +2123,9 @@
       setzeStufe(zeigen ? 1 : 2);
     }
     else if (stufe === 0 && pause > einst.gesichtNach * 1000) { setzeStufe(1); }
-    if (stufe === 1) {
-      el('schoner').classList.toggle('nacht', istNacht());
-      if (Date.now() > wechselAb) { wechsleAnsicht(false); }
-    }
+    if (stufe > 0) { el('schoner').classList.toggle('nacht', istNacht()); }
+    if (stufe === 1 && Date.now() > wechselAb) { wechsleAnsicht(false); }
+    if (stufe === 2 && Date.now() > notUmAb) { setzeNotakkuUm(); }
   }, 1000);
 
   function beruehrt() { bedient = Date.now(); }
@@ -1885,6 +2146,7 @@
     schweige();
     sperreZu();
     ['e-meldung', 's-meldung', 't-meldung'].forEach(function (m) { el(m).textContent = ''; });
+    wendeAn(); // eine nur ausprobierte Farbe wieder zurücknehmen
     if (an) { fuelleFelder(); }
     else if (zustand === 'ruhe') { ruhe(); } // zeigt gleich den neuen Namen
     else { richteTextEin(); }
@@ -1973,7 +2235,7 @@
     el('e-meldung').textContent = '';
     const name = el('name').value.trim();
     sprich('Hallo' + (name ? ' ' + name : '') + ', ich bin ' + (el('robotername').value.trim() || 'dein Helfer') + '. Was möchtest du heute wissen?',
-      { deepgramKey: frei ? el('deepgramKey').value.trim() : einst.deepgramKey, kiStimme: el('kiStimme').value, stimme: el('stimme').value });
+      { deepgramKey: frei ? el('deepgramKey').value.trim() : einst.deepgramKey, lautstaerke: el('lautstaerke').value, kiStimme: el('kiStimme').value, stimme: el('stimme').value });
   };
   el('speichern').onclick = function () {
     el('e-meldung').textContent = speichereEinstellungen() ? 'Gespeichert.' : 'Speichern hat nicht geklappt.';

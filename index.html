@@ -351,7 +351,7 @@
     kiStimme: 'aura-2-elara-de',
     lautstaerke: 'normal',
     stimme: '',
-    anweisung: 'Du bist ein freundlicher Helfer für einen älteren Herrn, der dich per Sprache fragt, meist zu Computer, Handy und Technik. Antworte immer auf Deutsch und duze ihn. Antworte in höchstens drei kurzen Sätzen, mit einfachen Worten, ohne Fachbegriffe, ohne Aufzählungen und ohne Formatierung. Wenn die Frage unklar ist, stelle genau eine kurze Rückfrage, statt zu raten. Bei Anleitungen nenne nur den nächsten Schritt und frage, ob du weitermachen sollst. Wenn es um Passwörter, Geld, Bankdaten oder unerwartete Anrufe und Nachrichten von angeblichen Firmen geht, rate zur Vorsicht und empfiehl ihm, vorher seinen Sohn zu fragen.'
+    anweisung: 'Du bist ein freundlicher Helfer für einen älteren Herrn, der dich per Sprache fragt, meist zu Computer, Handy und Technik. Antworte immer auf Deutsch und duze ihn. Antworte in höchstens drei kurzen Sätzen, mit einfachen Worten, ohne Fachbegriffe, ohne Aufzählungen und ohne Formatierung. Wenn die Frage unklar ist, stelle genau eine kurze Rückfrage, statt zu raten. Bei Anleitungen nenne nur den nächsten Schritt. Wenn es um Passwörter, Geld, Bankdaten oder unerwartete Anrufe und Nachrichten von angeblichen Firmen geht, rate zur Vorsicht und empfiehl ihm, vorher seinen Sohn zu fragen.'
   };
   const FELDER = Object.keys(STANDARD);
   // Diese Felder sind nur nach Eingabe des Passworts sichtbar und änderbar.
@@ -546,7 +546,9 @@
     t += ' Nenne nie Telefonnummern von Banken, Versicherungen, Behörden, Bezahldiensten, Kundendiensten oder Computerhilfen, auch nicht aus der Websuche, denn darunter sind Nummern von Betrügern.' +
       ' Verweise stattdessen auf die Nummer auf der Bankkarte, der Rechnung oder dem Vertrag oder auf seinen Sohn. Notrufnummern wie 110, 112, 116117 und 116116 darfst du nennen.' +
       ' Rate nie dazu, Fremden Zugriff auf Computer oder Handy zu geben oder dafür ein Programm zu installieren.';
-    t += ' Folgt nach deiner Antwort noch ein weiterer Schritt, beende sie genau mit der Frage: Soll ich weitermachen?';
+    t += ' Nur wenn der Nutzer eine Anleitung braucht, bei der er mehrere Dinge nacheinander tun muss, teile sie in möglichst wenige, höchstens sechs Schritte. Nenne pro Antwort einen Schritt und beginne sie genau so: Schritt 1 von 3:' +
+      ' Die Gesamtzahl bleibt bis zum Ende gleich. Fehlt danach noch ein Schritt, ende mit der Frage: Soll ich weitermachen? Beim letzten Schritt fragst du das nicht.' +
+      ' Alle anderen Antworten, zum Beispiel zu Wissen, Wetter oder Nachrichten, sind sofort vollständig. Frage dort nie, ob du weitermachen, mehr erzählen oder noch helfen sollst.';
     if (wetter) { t += '\n\nAktuelle Wetterdaten für Fragen zum Wetter: ' + wetter; }
     return t;
   }
@@ -797,7 +799,7 @@
       return setTimeout(function () { if (dieser === sendeLauf) { zeigeAntwort(u[1]); } }, u[0]);
     });
     try {
-      antwort = ohneAnrede(await frageKI(neu));
+      antwort = ohneAngebot(ohneAnrede(await frageKI(neu)));
     } catch (e) {
       if (!MELDUNG[e.message]) { protokolliere('Unerwartet: ' + e.message); }
       fehler = MELDUNG[e.message] ? e.message : 'nicht-erreichbar';
@@ -814,12 +816,27 @@
     zeigeErgebnis(frage, antwort, null);
   }
 
-  // Endet die Antwort mit einer Frage, auf die „Ja, bitte mach weiter“ passt? Die KI fragt jedes Mal etwas anders.
+  // „Schritt 2 von 4“ in der Antwort: Wie viele Schritte fehlen noch? Ohne solche Angabe -1.
+  function schritteOffen(text) {
+    const t = text.match(/Schritt (\d+) von (\d+)/i);
+    return t ? Math.max(0, t[2] - t[1]) : -1;
+  }
+  const SCHLUSSFRAGE = /([^.!?:]+)\?["“”)\s]*$/;
+  // Bietet die Taste „Ja, weiter“ nur an, wenn eine Anleitung noch nicht zu Ende ist.
   function fragtNachWeiter(text) {
-    const treffer = text.match(/([^.!?:]+)\?["“”)\s]*$/), f = treffer ? treffer[1].trim() : '';
-    if (!f || /^(w(as|ie|er|en|em|ann|arum|o\S*|elche\S*))\s/i.test(f) || /\soder\s+\S/i.test(f) || /weiterhelfen|weitere[nrsm]?\s|sonst noch|etwas ander/i.test(f)) { return false; }
-    return /^(und |dann |also )?soll(en)? (ich|wir)\s/i.test(f) || /weiter|(nächste|zweite|dritte|letzte)\S* schritt/i.test(f) ||
-      /(möchtest|willst|magst) du.*(dass ich|mehr|hören|wissen)/i.test(f) || /geklappt|bereit$/i.test(f);
+    const offen = schritteOffen(text), t = text.match(SCHLUSSFRAGE), f = t ? t[1].trim() : '';
+    if (offen >= 0) { return offen > 0; }
+    // Die KI hat die Schritte nicht gezählt: nur bei Fragen, die klar zu einer Anleitung gehören
+    if (/^(w(as|ie|er|en|em|ann|arum|o\S*|elche\S*))\s/i.test(f) || /\soder\s+\S/i.test(f)) { return false; }
+    return /(nächste|zweite|dritte|letzte)\S* schritt/i.test(f) || /geklappt$|bereit$/i.test(f);
+  }
+  // Streicht „Soll ich weitermachen?“ und Ähnliches am Ende, wenn die Antwort schon vollständig ist.
+  // Sonst ginge ein Gespräch nur mit „Ja, weiter“ endlos weiter.
+  function ohneAngebot(text) {
+    const t = text.match(SCHLUSSFRAGE);
+    if (!t || fragtNachWeiter(text) || /^\s*(w(as|ie|er|en|em|ann|arum|o\S*|elche\S*))\s/i.test(t[1]) || /\soder\s+\S/i.test(t[1])) { return text; }
+    if (!/weiter(machen|mache|erzähl\S*|erklär\S*)|fortfahren|^\s*weiter$|nächste\S* schritt|mehr (dazu|darüber|davon|erfahren|wissen|hören|erzählen)|sonst noch/i.test(t[1])) { return text; }
+    return text.slice(0, t.index).trim() || text;
   }
 
   // nochmal: nur nach einem Fehler, der beim nächsten Versuch schon behoben sein kann
@@ -944,26 +961,23 @@
       if (a === aufnahme) { beendet(bisher, e.name === 'NotAllowedError' ? KEIN_MIKROFON : NOCHMAL_SPRECHEN); }
     }
 
-    // Doppelton wie beim Anrufbeantworter: Jetzt sprechen. Kehrt zurück, wenn er verklungen ist.
+    // Kurzer, weicher Ton: Jetzt sprechen. Kehrt zurück, wenn er verklungen ist.
     async function signalton() {
       if (!ton || einst.signalton !== 'an') { return; }
       for (let i = 0; i < 16 && !(ton.state === 'running' && ton.currentTime > 0); i++) { await pause(50); }
       if (a !== aufnahme) { return; }
       if (ton.state !== 'running') { protokolliere('Signalton: Ton ist gesperrt (' + ton.state + ')'); return; }
-      const ab = ton.currentTime + 0.08, laut = einst.lautstaerke === 'normal' ? 0.5 : 0.9;
-      [[740, 0, 0.13], [988, 0.13, 0.32]].forEach(function (k) {
-        const quelle = ton.createOscillator(), regler = ton.createGain();
-        quelle.frequency.value = k[0];
-        regler.gain.setValueAtTime(0, ab + k[1]);
-        regler.gain.linearRampToValueAtTime(laut, ab + k[1] + 0.02);
-        regler.gain.setValueAtTime(laut, ab + k[2] - 0.05);
-        regler.gain.linearRampToValueAtTime(0, ab + k[2]);
-        quelle.connect(regler);
-        regler.connect(ton.destination);
-        quelle.start(ab + k[1]);
-        quelle.stop(ab + k[2]);
-      });
-      await pause(450);
+      const ab = ton.currentTime + 0.08, laut = einst.lautstaerke === 'normal' ? 0.2 : 0.3;
+      const quelle = ton.createOscillator(), regler = ton.createGain();
+      quelle.frequency.value = 784;
+      regler.gain.setValueAtTime(0, ab);
+      regler.gain.linearRampToValueAtTime(laut, ab + 0.03);
+      regler.gain.linearRampToValueAtTime(0, ab + 0.16); // sanft ausklingen
+      quelle.connect(regler);
+      regler.connect(ton.destination);
+      quelle.start(ab);
+      quelle.stop(ab + 0.17);
+      await pause(300);
     }
     function pause(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
